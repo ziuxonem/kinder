@@ -328,7 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if let dir = ProcessInfo.processInfo.environment["KINDER_MEM_TEST"] {
-            // Memory: 400 thumbnails at 1024 px and 40 full-size previews, footprint after each step.
+            // Memory: file icons, thumbnails at 1024 px and 40 full-size previews of the photos in
+            // the folder, with the footprint after each step.
             func mb() -> String {
                 var info = task_vm_info_data_t()
                 var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
@@ -339,9 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(3))
                 print("start:", mb())
-                var icons = 0
-                for u in urls { _ = IconCache.icon(u, isDir: false); icons += 1 }
-                print("after \(icons) file icons:", mb())
+                for u in urls { _ = IconCache.icon(u, isDir: false) }
+                print("after \(urls.count) file icons:", mb())
                 for u in urls { if let item = FileItem(url: u) { _ = await Thumbnails.image(for: item, px: 1024) } }
                 print("after \(urls.count) thumbnails at 1024 px:", mb())
                 for u in urls.prefix(40) { _ = await Task.detached { PreviewLoader.image(u, px: 0) }.value }
@@ -349,6 +349,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppDelegate.releaseFreeMemory()
                 print("after releasing free memory:", mb())
                 fflush(stdout); exit(0)
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_VIDEO_TEST"] {
+            // Frames and details of each video in the folder, then the Preview panel on the first MKV.
+            let d = URL(fileURLWithPath: dir)
+            print("ffmpeg:", VideoFrames.status)
+            let files = ((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
+            for f in files {
+                let t0 = Date()
+                let info = VideoFrames.info(f)
+                let cg = VideoFrames.frame(f, px: 256)
+                print(f.lastPathComponent, "|", info?.summary ?? "no info", "|", cg.map { "\($0.width)×\($0.height)" } ?? "no frame",
+                      String(format: "| %.2fs", Date().timeIntervalSince(t0)))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let store = Store.current, let mkv = files.first(where: { $0.lastPathComponent == (ProcessInfo.processInfo.environment["VIDEO_PICK"] ?? "") }) ?? files.first(where: { $0.pathExtension == "mkv" }) else { exit(2) }
+                store.showPreview = true
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(d.normalized)
+                store.setViewMode(.thumbnails, .left)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.left.selection = Set(store.visible(.left).filter { $0.name == mkv.lastPathComponent }.map(\.url))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let v = NSApp.mainWindow?.contentView ?? NSApp.windows.first?.contentView,
+                       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    }
+                    fflush(stdout); exit(0)
                 }
             }
         }
