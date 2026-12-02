@@ -44,16 +44,32 @@ struct PhotoPrint: Sendable {
     let vector: [Float]
 }
 
+/// Two photos the pixel check confirmed (or, for look-alikes, that only Vision finds close).
+struct PhotoMatch: Sendable {
+    enum Kind: Sendable { case same, crop(area: Double), lookalike }
+    /// Indices into `DupScanResult.photos`; for a crop, `large` shows more and `small` is the crop.
+    let large: Int
+    let small: Int
+    let kind: Kind
+}
+
+/// How far photo matching goes: the same picture only, also crops, also look-alikes.
+enum MatchLevel: Int, CaseIterable, Sendable {
+    case same, crops, lookalikes
+    var title: String { ["Same Picture", "With Crops", "With Look-alikes"][rawValue] }
+}
+
 struct DupScanResult: Sendable {
     let roots: [URL]
     /// Groups of files with identical content.
     let exact: [[DupFile]]
     let photos: [PhotoPrint]
+    let matches: [PhotoMatch]
     let fileCount: Int
 }
 
 struct DupProgress: Sendable {
-    enum Phase: Sendable { case listing, comparing, photos }
+    enum Phase: Sendable { case listing, comparing, photos, checking }
     let phase: Phase
     let done: Int
     let total: Int
@@ -72,7 +88,9 @@ enum DupScanner {
         let exact = try await exactGroups(files, progress: progress)
         try Task.checkCancellation()
         let photos = try await prints(files.filter { isPhoto($0.url) && $0.size >= 4096 }, progress: progress)
-        return DupScanResult(roots: roots, exact: exact, photos: photos, fileCount: files.count)
+        try Task.checkCancellation()
+        let matches = try await verify(photos, progress: progress)
+        return DupScanResult(roots: roots, exact: exact, photos: photos, matches: matches, fileCount: files.count)
     }
 
     // MARK: Listing
@@ -178,6 +196,40 @@ enum DupScanner {
         ThumbDB.shared.put(key, path: f.url.path, data: Data(hex.utf8))
         return hex
     }
+
+    // MARK: Checking photo pairs
+
+    /// Vision proposes pairs (distance up to 0.75: copies measured ≤ 0.35, crops ≤ 0.6, different
+    /// photos 0.9 and up); the pixel check confirms same pictures and crops, so the wide net costs
+    /// time, not accuracy. Unconfirmed pairs closer than 0.3 are kept as look-alikes, shown only
+    /// when asked for.
+    static func verify(_ photos: [PhotoPrint], progress: @escaping @Sendable (DupProgress) -> Void) async throws -> [PhotoMatch] {
+        var candidates: [(Int, Int, Float)] = []
+        let maxDist: Float = 0.75
+        DupGrouper.pairs(photos.map(\.vector), minCos: 1 - maxDist * maxDist / 2) { i, j, cos in
+            candidates.append((i, j, (max(0, 2 - 2 * cos)).squareRoot()))
+        }
+        let counter = Counter()
+        var out: [PhotoMatch] = []
+        let total = candidates.count
+        try await forEach(candidates.map { Candidate(i: $0.0, j: $0.1, dist: $0.2) }, limit: 6) { c -> PhotoMatch? in
+            let n = counter.next()
+            if n % 5 == 0 { progress(DupProgress(phase: .checking, done: n, total: total)) }
+            let a = photos[c.i].file, b = photos[c.j].file
+            if let r = PhotoVerify.compare(a, b) {
+                let large = r.large == a.url ? c.i : c.j
+                switch r.kind {
+                case .same: return PhotoMatch(large: large, small: large == c.i ? c.j : c.i, kind: .same)
+                case .crop(let area): return PhotoMatch(large: large, small: large == c.i ? c.j : c.i, kind: .crop(area: area))
+                }
+            }
+            return c.dist <= 0.3 ? PhotoMatch(large: c.i, small: c.j, kind: .lookalike) : nil
+        } collect: { m in out.append(m) }
+        progress(DupProgress(phase: .checking, done: total, total: total))
+        return out
+    }
+
+    private struct Candidate: Sendable { let i: Int; let j: Int; let dist: Float }
 
     // MARK: Photo fingerprints
 
@@ -295,44 +347,49 @@ enum DupScanner {
 // MARK: - Grouping
 
 enum DupGrouper {
-    /// Vision distance for the similarity slider: 0 = strict (resized or re-saved copies only),
-    /// 1 = loose (also heavier crops, edits and burst shots). Measured: resized, re-saved and
-    /// converted copies 0.09–0.35, crops to half 0.31–0.48, different photos 0.9 and up.
-    static func distance(forSlider s: Double) -> Float { Float(0.4 + 0.45 * min(max(s, 0), 1)) }
-
-    static func groups(_ r: DupScanResult, similarity: Double) -> [DupGroup] {
+    static func groups(_ r: DupScanResult, level: MatchLevel) -> [DupGroup] {
         var exactOf: [URL: Int] = [:]
         for (i, g) in r.exact.enumerated() { for f in g { exactOf[f.url] = i } }
         var droppedExact = Set<Int>()
         var out: [DupGroup] = []
 
-        // Similar photos. Each group forms around a leader (the largest photo not yet in a group)
-        // and takes only photos close to the leader itself, so groups can't chain from crop to crop.
-        // At the strict end the framing must match too: resized or re-saved copies, no crops.
+        // Similar photos, from the pairs the pixel check confirmed (and look-alikes if asked).
+        // Each group forms around a leader and takes only photos matched to the leader itself,
+        // so a group can't chain from one photo to the next. Leaders are photos that aren't a
+        // crop of something, largest first.
         let n = r.photos.count
         if n > 1 {
-            let maxDist = distance(forSlider: similarity)
-            let minCos = 1 - maxDist * maxDist / 2 // unit vectors: |a−b|² = 2 − 2·cos
-            let strict = similarity < 0.2
-            var near = [[Int]](repeating: [], count: n)
-            pairs(r.photos.map(\.vector), minCos: minCos) { i, j in
-                if !strict || sameFrame(r.photos[i], r.photos[j]) { near[i].append(j); near[j].append(i) }
+            var edges = [[(Int, PhotoMatch.Kind)]](repeating: [], count: n)
+            var isCrop = [Bool](repeating: false, count: n)
+            for m in r.matches {
+                switch m.kind {
+                case .same: break
+                case .crop: if level == .same { continue } else { isCrop[m.small] = true }
+                case .lookalike: if level != .lookalikes { continue }
+                }
+                edges[m.large].append((m.small, m.kind))
+                edges[m.small].append((m.large, m.kind))
             }
             let order = (0..<n).sorted { a, b in
                 let fa = r.photos[a].file, fb = r.photos[b].file
+                if isCrop[a] != isCrop[b] { return !isCrop[a] }
                 return fa.pixels != fb.pixels ? fa.pixels > fb.pixels : fa.created < fb.created
             }
             var taken = [Bool](repeating: false, count: n)
-            for leader in order where !taken[leader] && !near[leader].isEmpty {
-                let members = [leader] + near[leader].filter { !taken[$0] }
-                guard members.count > 1 else { continue }
-                for m in members { taken[m] = true }
-                let prints = members.map { r.photos[$0] }
+            for leader in order where !taken[leader] && !edges[leader].isEmpty {
+                let members = edges[leader].filter { !taken[$0.0] }
+                guard !members.isEmpty else { continue }
+                taken[leader] = true
+                for m in members { taken[m.0] = true }
+                let prints = [r.photos[leader]] + members.map { r.photos[$0.0] }
+                var relation: [URL: PhotoMatch.Kind] = [:]
+                for m in members { relation[r.photos[m.0].file.url] = m.1 }
                 // All identical: shown as an exact group instead.
                 let ids = prints.map { exactOf[$0.file.url] }
                 if let first = ids.first, let e = first, ids.allSatisfy({ $0 == e }) { continue }
                 for p in prints { if let e = exactOf[p.file.url], r.exact[e].allSatisfy({ f in prints.contains { $0.file.url == f.url } }) { droppedExact.insert(e) } }
-                out.append(similarGroup(prints, exactOf: exactOf, twoRoots: r.roots.count > 1))
+                out.append(similarGroup(leader: r.photos[leader], prints: prints, relation: relation, exactOf: exactOf,
+                                        twoRoots: r.roots.count > 1))
             }
         }
         // Exact copies (photos that also form a similar group are shown there instead).
@@ -348,7 +405,7 @@ enum DupGrouper {
 
     /// Calls `found` for every pair (i < j) whose cosine similarity is at least `minCos`.
     /// One matrix product per block of rows (Accelerate), so tens of thousands of photos are fine.
-    static func pairs(_ vectors: [[Float]], minCos: Float, found: (Int, Int) -> Void) {
+    static func pairs(_ vectors: [[Float]], minCos: Float, found: (Int, Int, Float) -> Void) {
         let n = vectors.count
         guard n > 1, let dim = vectors.first?.count, dim > 0 else { return }
         var m = [Float](repeating: 0, count: n * dim)
@@ -367,7 +424,7 @@ enum DupGrouper {
             }
             for r in 0..<rows {
                 let i = start + r
-                for j in (i + 1)..<n where sims[r * n + j] >= minCos { found(i, j) }
+                for j in (i + 1)..<n where sims[r * n + j] >= minCos { found(i, j, sims[r * n + j]) }
             }
             start += rows
         }
@@ -401,13 +458,6 @@ enum DupGrouper {
         return DupGroup(id: "x|" + sorted.map(\.url.path).sorted().joined(separator: "|"), kind: .exact, files: sorted, notes: notes)
     }
 
-    /// Same picture at another size or quality: the framing matches (difference hash and aspect ratio).
-    static func sameFrame(_ a: PhotoPrint, _ b: PhotoPrint) -> Bool {
-        let ra = Double(a.file.width) / Double(max(a.file.height, 1))
-        let rb = Double(b.file.width) / Double(max(b.file.height, 1))
-        return (a.dhash ^ b.dhash).nonzeroBitCount <= 10 && abs(ra - rb) / max(ra, 0.01) < 0.02
-    }
-
     /// Format preference between copies of the same age and pixel count.
     static func formatRank(_ f: DupFile) -> Int {
         switch f.url.pathExtension.lowercased() {
@@ -418,10 +468,18 @@ enum DupGrouper {
         }
     }
 
-    /// Similar photos: keep the one in the other pane (when comparing two), then the most pixels,
+    /// Similar photos: the keeper is chosen among the leader and its same-picture copies (never a
+    /// crop or look-alike): the one in the other pane (when comparing two), then the most pixels,
     /// RAW over the rest, not a copy-looking name or folder, the oldest, the better format, the larger file.
-    static func similarGroup(_ prints: [PhotoPrint], exactOf: [URL: Int], twoRoots: Bool) -> DupGroup {
+    static func similarGroup(leader: PhotoPrint, prints: [PhotoPrint], relation: [URL: PhotoMatch.Kind],
+                             exactOf: [URL: Int], twoRoots: Bool) -> DupGroup {
+        func isCopy(_ p: PhotoPrint) -> Bool {
+            if p.file.url == leader.file.url { return true }
+            if case .same = relation[p.file.url] { return true }
+            return false
+        }
         let sorted = prints.sorted { a, b in
+            if isCopy(a) != isCopy(b) { return isCopy(a) }
             let fa = a.file, fb = b.file
             func key(_ f: DupFile) -> (Int, Int, Int, Int, Int) {
                 (twoRoots && f.root == 1 ? 0 : 1, -f.pixels, formatRank(f) == 0 ? 0 : 1, inJunkFolder(f) ? 1 : 0, looksLikeCopy(f) ? 1 : 0)
@@ -432,19 +490,23 @@ enum DupGrouper {
             if formatRank(fa) != formatRank(fb) { return formatRank(fa) < formatRank(fb) }
             return fa.size > fb.size
         }
-        let keep = sorted[0]
-        var notes: [URL: String] = [keep.file.url: twoRoots && keep.file.root == 1 ? "In the other pane" : "Largest"]
+        let keep = sorted[0].file
+        var notes: [URL: String] = [keep.url: twoRoots && keep.root == 1 ? "In the other pane" : "Largest"]
         for p in sorted.dropFirst() {
-            if let e = exactOf[p.file.url], e == exactOf[keep.file.url] {
-                notes[p.file.url] = "Same content"
-            } else if sameFrame(keep, p) {
-                notes[p.file.url] = p.file.pixels < keep.file.pixels * 98 / 100 ? "Smaller copy"
-                    : p.file.pixels > keep.file.pixels * 102 / 100 ? "Larger version" : "Re-saved copy"
+            let f = p.file
+            if let e = exactOf[f.url], e == exactOf[keep.url] {
+                notes[f.url] = "Same content"
+            } else if isCopy(p) {
+                notes[f.url] = f.pixels < keep.pixels * 98 / 100 ? "Smaller copy"
+                    : f.pixels > keep.pixels * 102 / 100 ? "Larger version" : "Re-saved copy"
+            } else if case .crop(let area) = relation[f.url] {
+                notes[f.url] = "Crop, \(Int((area * 100).rounded()))% of the picture"
             } else {
-                notes[p.file.url] = "Cropped or edited"
+                notes[f.url] = "Looks similar, not the same picture"
             }
         }
         let files = sorted.map(\.file)
         return DupGroup(id: "s|" + files.map(\.url.path).sorted().joined(separator: "|"), kind: .similar, files: files, notes: notes)
     }
+
 }

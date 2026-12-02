@@ -17,10 +17,11 @@ final class DuplicateSession {
     private(set) var result: DupScanResult?
     private(set) var groups: [DupGroup] = []
     var filter: Filter = .all
-    /// 0 = strict, 1 = loose (see DupGrouper.distance).
-    var similarity = UserDefaults.standard.object(forKey: "dupSimilarity") as? Double ?? 0.45 {
+    /// How far photo matching goes. Photos are only grouped when their pixels match (same picture,
+    /// or a crop found inside the other); look-alikes are shown only when asked for.
+    var level = MatchLevel(rawValue: UserDefaults.standard.integer(forKey: "dupMatchLevel2") - 1) ?? .crops {
         didSet {
-            UserDefaults.standard.set(similarity, forKey: "dupSimilarity")
+            UserDefaults.standard.set(level.rawValue + 1, forKey: "dupMatchLevel2")
             scheduleRegroup()
         }
     }
@@ -94,8 +95,8 @@ final class DuplicateSession {
 
     private func regroup() async {
         guard let r = result else { return }
-        let s = similarity
-        let built = await Task.detached(priority: .userInitiated) { DupGrouper.groups(r, similarity: s) }.value
+        let l = level
+        let built = await Task.detached(priority: .userInitiated) { DupGrouper.groups(r, level: l) }.value
         setGroups(built)
     }
 
@@ -253,6 +254,22 @@ final class DuplicateSession {
         if failed > 0 { store?.flash("\(Format.count(failed, "file")) couldn't be cloned (clones need the same APFS volume)") }
     }
 
+    /// One file straight to the Trash (the trash button on a card, ⌘⌫). Undoable.
+    func trashOne(_ f: DupFile) {
+        guard unchanged(f) else {
+            NSSound.beep(); store?.flash("“\(f.url.lastPathComponent)” changed since the scan and was left alone"); return
+        }
+        do {
+            let t = try FileOps.trash(f.url)
+            finish([f.url], verb: "Moved", place: "to the Trash", changed: 0, failed: 0) { [weak self] in
+                try FileManager.default.moveItem(at: t, to: f.url)
+                self?.unresolve([f.url])
+            }
+        } catch {
+            NSSound.beep(); store?.flash("Couldn't move to the Trash: \(error.localizedDescription)")
+        }
+    }
+
     var canClone: Bool { markedFiles.contains { $0.group.kind == .exact } }
 
     nonisolated static func replaceWithClone(_ target: URL, of source: URL) -> Bool {
@@ -293,6 +310,10 @@ final class DuplicateSession {
     /// Keys while the Duplicates tab is active. Returns true when handled; file commands that would
     /// act on the folder listing (F5, ⌫…) are swallowed so they can't touch hidden files.
     func handleKey(_ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
+        if mods == [.command], code == 51 { // ⌘⌫: this file to the Trash now
+            if let f = currentFile { trashOne(f) } else { NSSound.beep() }
+            return true
+        }
         guard mods.isEmpty else { return [8, 9].contains(code) && mods == [.command] } // ⌘C, ⌘V
         switch code {
         case 125: moveGroup(1)
@@ -401,13 +422,13 @@ struct DuplicatesView: View {
             .fixedSize()
             .controlSize(.small)
             if session.hasPhotoGroups {
-                HStack(spacing: 4) {
-                    Text("Similarity").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
-                    Slider(value: $session.similarity, in: 0...1)
-                        .controlSize(.small)
-                        .frame(width: 80)
+                Picker("Photos", selection: $session.level) {
+                    ForEach(MatchLevel.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .help("Strict: resized or re-saved copies. Loose: also crops, edits and burst shots.")
+                .labelsHidden()
+                .fixedSize()
+                .controlSize(.small)
+                .help("Same Picture: resized, re-saved or converted copies. With Crops: also crops of a photo. With Look-alikes: also photos that only look similar (not checked pixel by pixel).")
             }
         }
     }
@@ -516,6 +537,7 @@ private struct ScanProgressView: View {
         case .listing: return "Listing files… \(p.done.formatted()) found"
         case .comparing: return "Comparing files… \(p.done.formatted()) of \(p.total.formatted())"
         case .photos: return "Looking at photos… \(p.done.formatted()) of \(p.total.formatted())"
+        case .checking: return "Checking similar photos pixel by pixel… \(p.done.formatted()) of \(p.total.formatted())"
         }
     }
 }
@@ -589,6 +611,7 @@ private struct GroupDetail: View {
                             Button("Keep") { session.keep(f) }
                             Button("Keep Only This") { session.keepOnly(f, in: group) }
                             Button(session.isMarked(f, in: group) ? "Unmark" : "Mark for Removal") { session.toggle(f, in: group) }
+                            Button("Move to Trash (⌘⌫)") { session.trashOne(f) }
                             Divider()
                             Button("Open") { NSWorkspace.shared.open(f.url) }
                             Button("Quick Look") { session.select(group: group, file: i); session.toggleQuickLook() }
@@ -598,7 +621,7 @@ private struct GroupDetail: View {
                 }
             }
             .padding(10)
-            Text("Click to select · ⌫ marks or unmarks · K keeps · Space for Quick Look · double-click shows the file in the other pane")
+            Text("Click to select · ⌫ marks or unmarks · K keeps · ⌘⌫ or the trash button moves one file to the Trash · Space for Quick Look · double-click shows it in the other pane")
                 .font(.system(size: 11)).foregroundStyle(.tertiary)
                 .padding(.horizontal, 10).padding(.bottom, 10)
         }
@@ -610,6 +633,7 @@ private struct DupCard: View {
     let group: DupGroup
     let file: DupFile
     let current: Bool
+    @State private var hovering = false
 
     var body: some View {
         let marked = session.isMarked(file, in: group)
@@ -619,6 +643,19 @@ private struct DupCard: View {
                 .frame(height: 130)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .opacity(marked ? 0.55 : 1)
+                .overlay(alignment: .topTrailing) {
+                    if hovering || current {
+                        Button { session.trashOne(file) } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 24, height: 22)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(5)
+                        .help("Move this file to the Trash now (⌘⌫)")
+                    }
+                }
             Text(file.url.lastPathComponent)
                 .font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 .help(file.url.path)
@@ -647,6 +684,7 @@ private struct DupCard: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(current ? 0.07 : 0.03)))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(current ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: current ? 2 : 0.5))
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
 }
 

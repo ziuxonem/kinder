@@ -713,13 +713,13 @@ enum ThemeTest {
 }
 
 /// KINDER_DUP_TEST=<folder>: Find Duplicates on the folder; prints the groups with their marks
-/// (KINDER_SNAPSHOT=<png> also saves the window). KINDER_DUP_SIMILARITY=0…1 sets the slider.
+/// (KINDER_SNAPSHOT=<png> also saves the window). KINDER_DUP_LEVEL=0/1/2 sets the photo match level.
 enum DupTest {
     @MainActor static func run(_ path: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             guard let store = Store.current else { exit(2) }
-            if let s = ProcessInfo.processInfo.environment["KINDER_DUP_SIMILARITY"], let v = Double(s) {
-                UserDefaults.standard.set(v, forKey: "dupSimilarity")
+            if let s = ProcessInfo.processInfo.environment["KINDER_DUP_LEVEL"], let v = Int(s) {
+                UserDefaults.standard.set(v + 1, forKey: "dupMatchLevel2")
             }
             var roots = [URL(fileURLWithPath: path)]
             if let second = ProcessInfo.processInfo.environment["KINDER_DUP_OTHER"] { roots.append(URL(fileURLWithPath: second)) }
@@ -750,6 +750,20 @@ enum DupTest {
                     store.undo()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         print("after undo: groups", d.groups.count, "files back:", exist(), "of", marked.count); fflush(stdout); exit(0)
+                    }
+                    return
+                }
+                if action == "trashone", let g = d.groups.first {
+                    let f = g.files[1]
+                    let before = d.groups.first?.files.count ?? 0
+                    d.trashOne(f)
+                    print("after trashing one:", FileManager.default.fileExists(atPath: f.url.path) ? "still there" : "gone",
+                          "| group files", before, "→", d.groups.first(where: { $0.id == g.id || $0.files[0].url == g.files[0].url })?.files.count ?? 0,
+                          "| undo:", store.undoLabel ?? "-")
+                    store.undo()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        print("after undo:", FileManager.default.fileExists(atPath: f.url.path) ? "back" : "missing",
+                              "| groups", d.groups.count); fflush(stdout); exit(0)
                     }
                     return
                 }
