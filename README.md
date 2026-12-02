@@ -133,6 +133,10 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 | Copy path / Show in Finder / Terminal | ⌥⌘C / ⇧⌘R / ⌥⌘T |
 | Empty Trash | ⇧⌘⌫ |
 
+## Download
+
+Get the latest `Kinder-<version>.zip` from [Releases](https://github.com/ziuxonem/kinder/releases), unzip it and move `Kinder.app` to Applications. Kinder isn't notarized by Apple, so macOS blocks the first launch. To allow it, open System Settings → Privacy & Security and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/Kinder.app` once.
+
 ## Requirements
 
 - macOS 14 or later
@@ -149,6 +153,8 @@ This builds Kinder, installs it to `/Applications` (quitting the running copy fi
 The build uses a shared Swift module cache at `~/may/app/swift-module-cache`, which is created if missing. Edit `build.sh` to put it somewhere else.
 
 If a code-signing certificate named "Kinder Local Signing" (or "Explorer Local Signing", from the app's earlier name) is in your login keychain, the app is signed with it. A stable signature keeps macOS's folder access and Full Disk Access permissions across rebuilds. Otherwise the app is signed ad hoc.
+
+To make a release build, run `scripts/release.sh`. It builds one universal app for Apple silicon and Intel, signs it ad hoc and zips it to `.build/dist/Kinder-<version>.zip`. The version comes from `Resources/Info.plist`.
 
 Kinder used to be called Explorer. On its first launch it takes over Explorer's settings, thumbnail cache and web sign-ins.
 
