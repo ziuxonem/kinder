@@ -1,6 +1,8 @@
-# Kinder
+<p align="center"><img src="pics/icon.png" width="128" height="128" alt="Kinder icon: a two-pane window drawn as two smiling children"></p>
 
-*Kinder* is a play on Finder.
+<h1 align="center">Kinder</h1>
+
+<p align="center"><em>Kinder</em> is a play on Finder, and German for “children”. The icon shows the app's two panes as two kids.</p>
 
 A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/SwiftUI with no third-party dependencies, and it reaches across your disks, SFTP servers, the web and the devices on your local network.
 
