@@ -95,6 +95,14 @@ struct KinderApp: App {
                 Toggle("Split View", isOn: Binding(get: { store.split }, set: { _ in store.toggleSplit() }))
                     .keyboardShortcut("\\")
                 Divider()
+                Button("Find Duplicates in Folder…") { store.findDuplicates([store.activePane.url], side: store.active) }
+                    .disabled(!store.activePane.url.isFileURL)
+                Button("Find Files Also in Other Pane…") {
+                    store.findDuplicates([store.activePane.url, store.pane(store.active.other).url], side: store.active)
+                }
+                .disabled(!store.split || !store.activePane.url.isFileURL || !store.pane(store.active.other).url.isFileURL
+                          || store.activePane.url == store.pane(store.active.other).url)
+                Divider()
                 Button("Copy to Other Pane (F5)") { store.transfer(move: false) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Move to Other Pane (F6)") { store.transfer(move: true) }
@@ -183,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_CURSOR_TEST"] { CursorTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_LAN_TEST"] {
             // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
             let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))
@@ -672,6 +681,66 @@ enum ThemeTest {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { next() }
+        }
+    }
+}
+
+/// KINDER_DUP_TEST=<folder>: Find Duplicates on the folder; prints the groups with their marks
+/// (KINDER_SNAPSHOT=<png> also saves the window). KINDER_DUP_SIMILARITY=0…1 sets the slider.
+enum DupTest {
+    @MainActor static func run(_ path: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current else { exit(2) }
+            if let s = ProcessInfo.processInfo.environment["KINDER_DUP_SIMILARITY"], let v = Double(s) {
+                UserDefaults.standard.set(v, forKey: "dupSimilarity")
+            }
+            var roots = [URL(fileURLWithPath: path)]
+            if let second = ProcessInfo.processInfo.environment["KINDER_DUP_OTHER"] { roots.append(URL(fileURLWithPath: second)) }
+            store.findDuplicates(roots, side: .left)
+            let start = Date()
+            @MainActor func wait() {
+                guard let d = store.left.duplicates else { print("no session"); exit(3) }
+                if case .scanning = d.state, Date().timeIntervalSince(start) < 120 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wait() }; return
+                }
+                print("state:", d.state, "files:", d.result?.fileCount ?? -1, "photos:", d.result?.photos.count ?? -1,
+                      "time:", String(format: "%.1fs", Date().timeIntervalSince(start)))
+                for g in d.groups {
+                    print(g.kind == .exact ? "EXACT" : "SIMILAR", Format.bytes(g.reclaimable))
+                    for f in g.files {
+                        print("   ", d.isMarked(f, in: g) ? "remove" : "KEEP  ", f.url.path.replacingOccurrences(of: path + "/", with: ""),
+                              f.width > 0 ? "\(f.width)x\(f.height)" : "", "—", g.notes[f.url] ?? "")
+                    }
+                }
+                fflush(stdout)
+                // KINDER_DUP_ACTION=trash (then undo) or clone: resolve the marked files and report.
+                let action = ProcessInfo.processInfo.environment["KINDER_DUP_ACTION"]
+                let marked = d.markedFiles.map(\.file.url)
+                @MainActor func exist() -> Int { marked.filter { FileManager.default.fileExists(atPath: $0.path) }.count }
+                if action == "trash" {
+                    d.trashMarked()
+                    print("after trash: groups", d.groups.count, "marked files still there:", exist(), "of", marked.count, "| undo:", store.undoLabel ?? "-")
+                    store.undo()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        print("after undo: groups", d.groups.count, "files back:", exist(), "of", marked.count); fflush(stdout); exit(0)
+                    }
+                    return
+                }
+                if action == "clone" {
+                    d.filter = .exact
+                    d.cloneMarked()
+                    print("after clone: groups", d.groups.count, "| undo:", store.undoLabel ?? "-"); fflush(stdout); exit(0)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let w = NSApp.windows.first(where: { $0.isVisible }),
+                       let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    }
+                    exit(0)
+                }
+            }
+            wait()
         }
     }
 }

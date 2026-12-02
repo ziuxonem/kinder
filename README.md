@@ -75,6 +75,18 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
   The images go into a new folder named after the PDF, next to it (`report.pdf` → `report/`, or `report 2/` if that's taken). Undo moves the folder to the Trash. This uses [Poppler](https://poppler.freedesktop.org)'s `pdfimages` and `pdftoppm` (`brew install poppler`).
 - **Move to Trash with Undo.** A banner offers Undo (⌘Z) for trashing, copies, moves, renames and new items. Empty Trash… is ⇧⌘⌫.
 
+### Finding duplicates
+- **Find Duplicates.** Right-click a folder (or empty space for the folder you're in) and choose **Find Duplicates…**. Kinder looks through the folder and its subfolders. It finds:
+  - **exact copies** of any file, whatever their names or dates. Files are compared by size, then by their first and last 64 KB, then by a SHA-256 of the whole file, so most files are never read in full.
+  - **similar photos:** the same picture resized, re-saved, converted (HEIC ↔ JPEG), cropped or lightly edited. This uses Apple's on-device Vision framework, so nothing leaves your Mac.
+- **Results in a tab.** The groups are listed with the space you'd free, and the selected group's files are shown side by side with size, dimensions, folder and a note such as "Smaller copy" or "Cropped or edited".
+  - In each group, one file is suggested to keep. For exact copies, that's the oldest one not in Downloads or the Trash and not named like a copy. For photos, it's the one with the most pixels (RAW first, then the original rather than a later conversion).
+  - Filter by **Exact** or **Similar**. The **Similarity** slider goes from Strict (the same picture at another size or quality) to Loose (also crops, edits and burst shots), and regroups instantly without scanning again.
+  - Keys: ↑/↓ between groups, ←/→ between files, ⌫ marks or unmarks, K keeps, Space for Quick Look, Return opens. Double-click shows the file in the other pane. The Preview panel shows the selected file.
+- **Resolving,** undoable with ⌘Z: **Move to Trash**, **Move to Folder…**, or **Replace with Clones** for exact copies, which keeps every path but makes the copies share their disk space (APFS). A group always keeps at least one file, and files that changed since the scan are left alone.
+- **Two folders.** With two panes open, **Find Files Also in "…"** (right-click empty space, or the Panes menu) shows only files of this pane that are also in the other one, and suggests keeping the other pane's copy. Handy for a camera import against your photo library.
+- **Fast again.** Fingerprints are cached with the thumbnails, so scanning the same photos again is quick.
+
 ### Comparing and syncing
 - **Compare** (⇧⌘D) colors items by how they compare with the other pane: only here, newer, older, or different.
 - **Sync Folders…** (⇧⌘S) compares the two folders recursively and lists what it would copy, update, delete or flag as a conflict. You can review the list before it runs.

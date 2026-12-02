@@ -32,7 +32,9 @@ struct PaneView: View {
                 TabStrip(store: store, side: pane.side)
                 Divider()
             }
-            if pane.isWeb {
+            if let dupes = pane.duplicates {
+                DuplicatesView(store: store, pane: pane, session: dupes)
+            } else if pane.isWeb {
                 WebPaneView(controller: pane.web)
                     .overlay(alignment: .top) { WebPaneOverlay(controller: pane.web) }
                     .simultaneousGesture(TapGesture().onEnded { store.active = pane.side })
@@ -266,6 +268,13 @@ struct PaneView: View {
             Divider()
             Button("Add This Folder to Favorites (⌃⌘T)") { store.addFavorite(pane.url) }
             if pane.url.isFileURL { Button("Share This Folder on Network…") { store.lan.add(pane.url); store.lan.showSheet = true } }
+            if pane.url.isFileURL {
+                Button("Find Duplicates in This Folder…") { store.findDuplicates([pane.url], side: side) }
+                let otherURL = store.pane(side.other).url
+                if store.split, otherURL.isFileURL, otherURL != pane.url {
+                    Button("Find Files Also in “\(other)”…") { store.findDuplicates([pane.url, otherURL], side: side) }
+                }
+            }
             if !pane.isRemote {
                 Button("Show in Finder") { store.showInFinder([pane.url], select: false) }
             }
@@ -327,6 +336,7 @@ struct PaneView: View {
                 Button("Open in Terminal (⌥⌘T)") { store.openTerminal(side, folder: item.url) }
                 Button("Add to Favorites (⌃⌘T)") { store.addFavorite(item.url) }
                 if item.url.isFileURL { Button("Share on Network…") { store.lan.add(item.url); store.lan.showSheet = true } }
+                if item.url.isFileURL { Button("Find Duplicates…") { store.findDuplicates([item.url], side: side) } }
             }
             Divider()
             Button("Copy to “\(other)” (F5)") { store.active = side; store.transfer(move: false) }
@@ -478,7 +488,7 @@ private struct TabStrip: View {
         let selected = store.selectedTab(side)
         HStack(spacing: 0) {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { i, p in
-                TabButton(title: p.tabTitle, icon: p.isWeb ? "globe" : p.isRemote ? "server.rack" : nil,
+                TabButton(title: p.tabTitle, icon: p.duplicates != nil ? "square.on.square" : p.isWeb ? "globe" : p.isRemote ? "server.rack" : nil,
                           selected: i == selected, help: p.isWeb ? p.url.absoluteString : Format.path(p.url),
                           select: { store.selectTab(side, i) }, close: { store.closeTab(side, i) })
                     .contextMenu {

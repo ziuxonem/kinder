@@ -109,8 +109,12 @@ final class Pane: Identifiable {
     /// Set by the store: saves the open tabs when a web page moves on its own.
     @ObservationIgnored var onLocationChange: () -> Void = {}
 
+    /// Find Duplicates results shown in this tab instead of the folder listing (nil: a normal tab).
+    var duplicates: DuplicateSession?
+
     /// Closing the tab: stop background work.
     func close() {
+        duplicates?.cancel()
         stopDU()
         watcher = nil
         webController?.webView.stopLoading()
@@ -118,6 +122,7 @@ final class Pane: Identifiable {
 
     /// Short name for a tab.
     var tabTitle: String {
+        if duplicates != nil { return "Duplicates" }
         if isWeb { return url.host ?? url.absoluteString }
         if url.isRootFolder { return isRemote ? (url.host ?? "/") : (FileManager.default.displayName(atPath: "/")) }
         if url.isFileURL, url.path == FileManager.default.homeDirectoryForCurrentUser.path { return NSUserName() }
@@ -349,6 +354,8 @@ final class Pane: Identifiable {
             forward.removeAll()
         }
         let changed = newURL != url
+        // Going somewhere else leaves the Duplicates results (the tab becomes a folder again).
+        if changed, let d = duplicates { d.cancel(); duplicates = nil }
         url = newURL
         if changed {
             items = []

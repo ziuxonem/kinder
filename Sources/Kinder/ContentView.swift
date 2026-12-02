@@ -102,6 +102,10 @@ struct ContentView: View {
                 responder = v.superview
             }
             let side = store.active
+            // Duplicates tab: its own keys (groups, files, marks); folder commands are blocked.
+            if !store.treeFocused, let dupes = store.pane(side).duplicates, dupes.handleKey(event.keyCode, mods) {
+                return nil
+            }
             // Folder tree focused: ⌦/⌫ trash its highlighted folder.
             if store.treeFocused, store.showTree, mods.isEmpty || mods == [.command], event.keyCode == 51 || event.keyCode == 117 {
                 if let u = store.tree.highlighted { store.trashTreeFolder(u) } else { NSSound.beep() }

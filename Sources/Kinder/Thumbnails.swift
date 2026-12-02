@@ -201,7 +201,7 @@ enum Thumbnails {
 
     /// ImageIO reads the preview embedded in the file when it's big enough, otherwise decodes at
     /// reduced size (JPEG/HEIC decode directly at 1/2, 1/4, 1/8): far cheaper than a full decode.
-    private static func imageIO(_ url: URL, px: Int) -> CGImage? {
+    static func imageIO(_ url: URL, px: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let base: [CFString: Any] = [
             kCGImageSourceThumbnailMaxPixelSize: px,

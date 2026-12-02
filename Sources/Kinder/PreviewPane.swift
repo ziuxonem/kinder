@@ -201,6 +201,7 @@ struct PreviewPane: View {
     /// was last extended to (Shift+Arrow, ⇧-click); nil shows a summary.
     private var item: FileItem? {
         let p = store.activePane
+        if let d = p.duplicates { return d.currentFile.flatMap { FileItem(url: $0.url) } }
         if p.selection.count == 1, let u = p.selection.first { return p.item(u) }
         if let c = p.cursor, p.selection.contains(c) { return p.item(c) }
         return nil
