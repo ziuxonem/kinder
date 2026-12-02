@@ -195,6 +195,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_FLAT_QUIET"] {
+            // Flat list: actions must never empty the list. Prints the item count over time after each.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                let root = URL(fileURLWithPath: dir).normalized
+                store.left.go(root)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    if !store.left.flat { store.toggleFlat(.left) }
+                    let p = store.left
+                    var minSeen = Int.max
+                    let probe = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
+                        MainActor.assumeIsolated { if p.loaded && !p.flatListing { minSeen = min(minSeen, p.items.count) } }
+                    }
+                    @MainActor func step(_ name: String, _ action: @escaping @MainActor () -> Void, then: @escaping @MainActor () -> Void) {
+                        minSeen = Int.max
+                        let before = p.items.count
+                        action()
+                        let right = p.items.count
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                            print(name, "| before", before, "right after", right, "lowest while updating", minSeen, "after 2.5 s", p.items.count, "| loading flag:", p.loading)
+                            then()
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        let target = store.visible(.left).first { $0.name == "f2.txt" }!.url
+                        step("trash f2.txt", { p.selection = [target]; store.trashSelection(.left) }) {
+                            let r = store.visible(.left).first { $0.name == "f3.txt" }!.url
+                            step("rename f3 → f3-renamed", { store.rename(r, to: "f3-renamed.txt") }) {
+                                step("copy a file into sub", {
+                                    try? FileManager.default.copyItem(at: root.appendingPathComponent("f1.txt"), to: root.appendingPathComponent("sub/f1-copy.txt"))
+                                }) {
+                                    step("⌘R", { store.reloadAll(rescanDU: true) }) {
+                                        probe.invalidate()
+                                        print("final:", store.visible(.left).map { ($0.subfolder.isEmpty ? "" : $0.subfolder + "/") + $0.name }.sorted())
+                                        fflush(stdout); exit(0)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_FLAT_PERF"] {
             let t = Date()
             let r = FlatListing.scan(URL(fileURLWithPath: dir), root: URL(fileURLWithPath: dir), showHidden: false, cancelled: { false })

@@ -130,6 +130,8 @@ final class Pane: Identifiable {
     /// The flat list stopped at FlatListing.limit.
     private(set) var flatTruncated = false
     @ObservationIgnored private var flatWatcher: TreeWatcher?
+    /// The folder the flat list was made for.
+    @ObservationIgnored private var flatRoot: URL?
     @ObservationIgnored private var flatDirs = Set<String>()
     @ObservationIgnored private var flatPending = Set<String>()
     @ObservationIgnored private var flatRescan = false
@@ -256,22 +258,27 @@ final class Pane: Identifiable {
 
     // MARK: Files in Subfolders listing
 
-    /// Lists the whole tree in the background, showing files as they come.
-    private func reloadFlat(scroll: Bool) {
+    /// Lists the whole tree in the background. The first time, files show as they come; `quiet`
+    /// (⌘R, Hidden files) keeps the current list on screen and swaps in the new one when done.
+    private func reloadFlat(scroll: Bool, quiet: Bool) {
         loadToken += 1
         let token = loadToken
         let root = url.resolvingSymlinksInPath()
         let showHidden = showHiddenNow()
         watcher = nil; extraWatchers = []; watcherURL = nil
-        flatWatcher = nil
-        loading = true
-        flatListing = true
-        flatTruncated = false
-        items = []
-        itemsByName = [:]
-        error = nil
+        flatRoot = url
+        if !quiet {
+            flatWatcher = nil
+            loading = true
+            flatListing = true
+            flatTruncated = false
+            items = []
+            itemsByName = [:]
+            error = nil
+        }
         Task.detached(priority: .userInitiated) { [weak self] in
             let r = FlatListing.scan(root, root: root, showHidden: showHidden, batch: { chunk in
+                guard !quiet else { return }
                 Task { @MainActor [weak self] in
                     guard let self, token == self.loadToken else { return }
                     self.items += chunk
@@ -295,6 +302,14 @@ final class Pane: Identifiable {
         }
     }
 
+    /// Removes items from the flat list right away (files just trashed); the watcher confirms later.
+    func forget(_ urls: Set<URL>) {
+        guard flat, !urls.isEmpty else { return }
+        let gone = Set(urls.map(\.path))
+        items.removeAll { gone.contains($0.url.path) }
+        itemsByName = Dictionary(items.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
     /// FSEvents: collects changed folders for a moment, then updates only those.
     private func flatChanged(_ dirs: [String], rescan: Bool) {
         guard flat, !flatListing else { return }
@@ -309,7 +324,7 @@ final class Pane: Identifiable {
     private func applyFlatChanges() {
         let dirs = Array(flatPending), rescan = flatRescan
         flatPending = []; flatRescan = false
-        if rescan { reloadFlat(scroll: false); return }
+        if rescan { reloadFlat(scroll: false, quiet: true); return }
         let token = loadToken
         let known = flatDirs, root = url.resolvingSymlinksInPath(), showHidden = showHiddenNow()
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -507,7 +522,18 @@ final class Pane: Identifiable {
             if web.webView.url == url { if !scroll { web.webView.reload() } } else { web.load(url) }
             return
         }
-        if flat && url.isFileURL { reloadFlat(scroll: scroll); return }
+        if flat && url.isFileURL {
+            // Already showing this tree: the tree watcher keeps it current, so a reload after an
+            // action (trash, copy, rename…) changes nothing visible. ⌘R (rescanDU) reads the tree
+            // again quietly, keeping the list on screen until the new one is ready.
+            if flatRoot == url, loaded, !flatListing {
+                if rescanDU { reloadFlat(scroll: false, quiet: true) }
+                if scroll { scrollMinimal = false; scrollRequest += 1 }
+                return
+            }
+            reloadFlat(scroll: scroll, quiet: false)
+            return
+        }
         // Something here may have changed, so totals of this folder and its parents are stale.
         if url.isFileURL { DUCache.shared.invalidateUp(url.path) }
         loadToken += 1
@@ -588,7 +614,7 @@ final class Store {
     var showHidden = UserDefaults.standard.bool(forKey: "showHidden") {
         didSet {
             UserDefaults.standard.set(showHidden, forKey: "showHidden")
-            for p in allPanes where p.flat && p.loaded { p.reload() } // hidden files are left out while listing
+            for p in allPanes where p.flat && p.loaded { p.reload(rescanDU: true) } // hidden files are left out while listing
         }
     }
 
@@ -1308,6 +1334,7 @@ final class Store {
             }
         }
         if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
+        if p.flat { p.forget(Set(moved.map(\.0))) } // gone from the list now, not after the watcher's delay
         p.reload()
     }
 
