@@ -119,6 +119,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
   - **Markdown** is rendered (headings, lists, links, code), with a Source button to see the raw text;
   - **PDFs** can be scrolled through, page by page;
   - **videos and audio** (mp4, mov, mp3…) play right in the panel;
+  - **MKV, AVI, WMV and other videos macOS can't play** show a large frame, four more from through the video, the length, size and codecs, and a button to open them in your video app. They also get thumbnails. This uses [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`);
   - **images** (including HEIC and RAW) are shown fitted to the panel;
   - **text, code, logs and config files** are shown as plain text, including files without an extension;
   - **Office documents, Keynote and Pages files, fonts and more** get a Quick Look preview.
@@ -180,6 +181,7 @@ Get the latest `Kinder-<version>.zip` from [Releases](https://github.com/ziuxone
 
 - macOS 14 or later
 - Xcode command line tools (Swift 6 toolchain)
+- Optional: Poppler (`brew install poppler`) for extracting from PDFs, and ffmpeg (`brew install ffmpeg`) for MKV, AVI and WMV thumbnails
 
 ## Build
 

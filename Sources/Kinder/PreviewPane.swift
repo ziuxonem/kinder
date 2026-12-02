@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // MARK: - Loading
 
 enum PreviewKind: Equatable {
-    case image, markdown, text, quickLook
+    case image, markdown, text, quickLook, videoFrames
 }
 
 enum PreviewLoader {
@@ -17,6 +17,7 @@ enum PreviewLoader {
     static func kind(_ url: URL) -> PreviewKind {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown", "mkd"].contains(ext) { return .markdown }
+        if VideoFrames.isForeign(url) { return .videoFrames }
         let type = UTType(filenameExtension: ext)
         if let type {
             if type.conforms(to: .image) && type != .pdf { return .image }
@@ -270,6 +271,8 @@ struct PreviewPane: View {
                         TextPreview(url: url, markdown: false)
                     case .quickLook:
                         QuickLookPreview(url: url)
+                    case .videoFrames:
+                        VideoFramesPreview(url: url)
                     }
                 }
                 .id(item.url)

@@ -320,6 +320,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_VIDEO_TEST"] {
+            // Frames and details of each video in the folder, then the Preview panel on the first MKV.
+            let d = URL(fileURLWithPath: dir)
+            print("ffmpeg:", VideoFrames.status)
+            let files = ((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
+            for f in files {
+                let t0 = Date()
+                let info = VideoFrames.info(f)
+                let cg = VideoFrames.frame(f, px: 256)
+                print(f.lastPathComponent, "|", info?.summary ?? "no info", "|", cg.map { "\($0.width)×\($0.height)" } ?? "no frame",
+                      String(format: "| %.2fs", Date().timeIntervalSince(t0)))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let store = Store.current, let mkv = files.first(where: { $0.lastPathComponent == (ProcessInfo.processInfo.environment["VIDEO_PICK"] ?? "") }) ?? files.first(where: { $0.pathExtension == "mkv" }) else { exit(2) }
+                store.showPreview = true
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(d.normalized)
+                store.setViewMode(.thumbnails, .left)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.left.selection = Set(store.visible(.left).filter { $0.name == mkv.lastPathComponent }.map(\.url))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let v = NSApp.mainWindow?.contentView ?? NSApp.windows.first?.contentView,
+                       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    }
+                    fflush(stdout); exit(0)
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_EMPTY_TEST"] {
             let root = URL(fileURLWithPath: dir)
             for u in EmptyFolders.find(in: root) { print("empty:", u.path.dropFirst(root.path.count + 1)) }

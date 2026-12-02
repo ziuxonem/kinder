@@ -196,7 +196,12 @@ enum Thumbnails {
         }
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: px, height: px), scale: 1,
                                                    representationTypes: .thumbnail)
-        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+        if let cg = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage { return cg }
+        // Videos Quick Look can't read (MKV, AVI, WMV…): a frame from ffmpeg, if installed.
+        if type?.conforms(to: .movie) == true, VideoFrames.available {
+            return await Task.detached(priority: .userInitiated) { VideoFrames.frame(url, px: px) }.value
+        }
+        return nil
     }
 
     /// ImageIO reads the preview embedded in the file when it's big enough, otherwise decodes at
