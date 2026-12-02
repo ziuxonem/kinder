@@ -310,6 +310,14 @@ struct PaneView: View {
                 }
             }
             Button("Quick Look (Space)") { store.active = side; store.toggleQuickLook(side) }
+            if !pane.isRemote, !items.isEmpty,
+               items.allSatisfy({ !$0.isDir && $0.url.pathExtension.lowercased() == "pdf" }) {
+                Menu("Extract from PDF") {
+                    ForEach(PDFExtraction.allCases, id: \.self) { kind in
+                        Button(kind.title) { store.extractFromPDFs(items.map(\.url), kind, side: side) }
+                    }
+                }
+            }
             if items.count == 1, let item = items.first, item.isPackage {
                 Button("Show Package Contents") { store.navigate(side, to: item.url) }
             }

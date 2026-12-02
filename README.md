@@ -68,6 +68,11 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Copy and Paste** (⌘C and ⌘V) between folders, and to and from Finder.
 - **New Folder** (F7 or ⇧⌘N), **New Folder with Selection** (⌃⌘N), and **New Text File** or **New Markdown File**. These are also buttons in the pane header.
 - **Rename** in place (F2).
+- **Extract from PDF.** Right-click one or more PDFs and choose what to save:
+  - **Photos:** the embedded images, unchanged (JPEG photos stay JPEG).
+  - **Pages as PNG** or **Pages as JPEG:** every page rendered at 150 dpi.
+
+  The images go into a new folder named after the PDF, next to it (`report.pdf` → `report/`, or `report 2/` if that's taken). Undo moves the folder to the Trash. This uses [Poppler](https://poppler.freedesktop.org)'s `pdfimages` and `pdftoppm` (`brew install poppler`).
 - **Move to Trash with Undo.** A banner offers Undo (⌘Z) for trashing, copies, moves, renames and new items. Empty Trash… is ⇧⌘⌫.
 
 ### Comparing and syncing

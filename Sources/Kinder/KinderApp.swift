@@ -182,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_TREEWATCH_TEST"] { TreeWatchTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_CURSOR_TEST"] { CursorTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
+        if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_LAN_TEST"] {
             // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
             let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))
@@ -671,6 +672,33 @@ enum ThemeTest {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { next() }
+        }
+    }
+}
+
+/// KINDER_PDF_TEST=<a.pdf:b.pdf>: runs each Extract from PDF kind on the PDFs, then lists the results.
+enum PDFTest {
+    @MainActor static func run(_ list: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current else { exit(2) }
+            let pdfs = list.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+            store.left.go(pdfs[0].deletingLastPathComponent().normalized)
+            var kinds = PDFExtraction.allCases
+            @MainActor func next() {
+                guard !kinds.isEmpty else {
+                    let dir = pdfs[0].deletingLastPathComponent()
+                    for name in ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted() {
+                        let sub = (try? FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent(name).path))?.sorted()
+                        print(name, sub.map { "→ \($0.joined(separator: " "))" } ?? "")
+                    }
+                    print("undo:", store.undoLabel ?? "-", "| selected:", store.left.selection.map(\.lastPathComponent).sorted())
+                    fflush(stdout); exit(0)
+                }
+                let k = kinds.removeFirst()
+                store.extractFromPDFs(pdfs, k, side: .left)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { next() }
+            }
+            next()
         }
     }
 }
