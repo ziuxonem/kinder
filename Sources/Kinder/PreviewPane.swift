@@ -245,7 +245,7 @@ struct PreviewPane: View {
             content(item: item, kind: kind, pane: p)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(ThemeBackground(theme: store.theme, surface: .preview))
         .onChange(of: item?.url) { fullSize = false }
     }
 

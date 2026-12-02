@@ -51,6 +51,7 @@ struct ContentView: View {
         }
         .ignoresSafeArea()
         .background(WindowConfigurator())
+        .onAppear { store.theme.applyAppearance() }
         .overlay(alignment: .bottomTrailing) { UndoBanner(store: store).padding(12) }
         .sheet(isPresented: $store.showSync) { SyncSheet(store: store) }
         .sheet(isPresented: Binding(get: { store.lan.showSheet }, set: { store.lan.showSheet = $0 })) { LanSheet(store: store) }
@@ -185,6 +186,7 @@ private struct Sidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 Spacer()
+                ThemeMenuButton(store: store)
                 IconButton(systemName: "arrow.clockwise", help: "Reload (⌘R)") { store.reloadAll(rescanDU: true) }
                 IconButton(systemName: store.showHidden ? "eye" : "eye.slash",
                            help: store.showHidden ? "Hide Hidden Files (⇧⌘.)" : "Show Hidden Files (⇧⌘.)") {
@@ -320,7 +322,12 @@ private struct Sidebar: View {
 
             StatusLine(store: store)
         }
-        .background(VisualEffect())
+        .background {
+            ZStack {
+                VisualEffect()
+                ThemeBackground(theme: store.theme, surface: .sidebar)
+            }
+        }
     }
 
     private func volumeName(_ url: URL) -> String { store.volumeNames[url] ?? url.lastPathComponent }

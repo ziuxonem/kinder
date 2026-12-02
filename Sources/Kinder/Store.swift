@@ -469,6 +469,13 @@ final class Store {
     var showHidden = UserDefaults.standard.bool(forKey: "showHidden") {
         didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden") }
     }
+    /// Window background theme (View → Theme).
+    var theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .plain {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: "theme")
+            theme.applyAppearance()
+        }
+    }
     var syncBrowsing = UserDefaults.standard.bool(forKey: "syncBrowsing") {
         didSet { UserDefaults.standard.set(syncBrowsing, forKey: "syncBrowsing") }
     }

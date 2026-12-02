@@ -167,7 +167,7 @@ struct FolderTreeView: View {
                 }
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(ThemeBackground(theme: store.theme, surface: .tree))
         .onAppear { tree.reveal(store.activePane.url, roots: Self.roots(store)) }
         .onChange(of: store.activePane.url) { tree.reveal(store.activePane.url, roots: Self.roots(store)) }
     }

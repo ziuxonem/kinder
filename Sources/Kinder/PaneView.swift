@@ -58,6 +58,9 @@ struct PaneView: View {
             PaneFooter(store: store, pane: pane)
         }
         .frame(minWidth: 0, maxWidth: .infinity)
+        .background {
+            if store.theme != .plain { ThemeBackground(theme: store.theme, surface: .pane(pane.side)) }
+        }
         .clipped()
         .overlay(alignment: .top) {
             // Active pane marker.
@@ -108,7 +111,8 @@ struct PaneView: View {
                 }
                 .background(
                     // Clicking empty space clears the selection.
-                    Color(nsColor: .textBackgroundColor)
+                    (store.theme == .plain ? Color(nsColor: .textBackgroundColor) : Color.clear)
+                        .contentShape(Rectangle())
                         .onTapGesture { store.active = pane.side; pane.selection = [] }
                 )
                 .contextMenu { contextMenu([]) }
@@ -202,6 +206,9 @@ struct PaneView: View {
             }
             .focused(focus, equals: pane.side)
             .modifier(NoTopScrollEdgeEffect())
+            // A theme shows through the list: no white background, no row stripes.
+            .scrollContentBackground(store.theme == .plain ? .automatic : .hidden)
+            .alternatingRowBackgrounds(store.theme == .plain ? .automatic : .disabled)
             .background(TableTuner(side: pane.side))
             .environment(\.defaultMinListRowHeight, 20)
             .onChange(of: columns) {

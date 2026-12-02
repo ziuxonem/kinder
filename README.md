@@ -4,6 +4,20 @@
 
 <p align="center"><em>Kinder</em> is a play on Finder, and German for “children”. The icon shows the app's two panes as two kids.</p>
 
+<table align="center">
+<tr>
+<td align="center"><img src="pics/themes/kinder.webp" width="260" alt="Zwei Kinder theme"><br><sub><b>Zwei Kinder</b> · the kids from the icon</sub></td>
+<td align="center"><img src="pics/themes/sandbox.webp" width="260" alt="Sandkasten theme"><br><sub><b>Sandkasten</b> · sandbox</sub></td>
+<td align="center"><img src="pics/themes/crayon.webp" width="260" alt="Malbuch theme"><br><sub><b>Malbuch</b> · colouring book</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="pics/themes/night.webp" width="260" alt="Sternenhimmel theme"><br><sub><b>Sternenhimmel</b> · starry sky</sub></td>
+<td align="center"><img src="pics/themes/chalk.webp" width="260" alt="Tafel theme"><br><sub><b>Tafel</b> · chalkboard</sub></td>
+<td align="center"><img src="pics/themes/plain.webp" width="260" alt="Plain theme"><br><sub><b>Plain</b> · the usual macOS look</sub></td>
+</tr>
+</table>
+<p align="center"><sub>Playful themes, picked from the palette button in the sidebar or View → Theme.</sub></p>
+
 A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/SwiftUI with no third-party dependencies, and it reaches across your disks, SFTP servers, the web and the devices on your local network.
 
 **Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them.
@@ -20,6 +34,16 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Split View** (⌘\\) shows one or two panes. Tab switches the active pane, Swap Panes (⌘U) swaps them, and Split Evenly resets the divider. Each pane and the sidebar keep the width you drag them to.
 - **Tabs** in each pane: New Tab (⌘T), Open in New Tab, ⇧⌘[ and ⇧⌘] to switch, drag to reorder, and middle-click or × to close. Close Other Tabs is in the tab menu.
 - **Status bar** for each pane: item count, selection count and size, free space on the volume, and Disk Usage progress.
+
+### Themes
+- **Playful backgrounds.** Pick a theme from the palette button in the sidebar header or View → Theme. Each one tints the panes, sidebar, folder tree and preview and scatters a faint pattern behind them. Text, icons and selection look as usual.
+  - **Zwei Kinder:** the colours of the icon. The left pane is the coral kid, the right pane the blue one, with small smileys.
+  - **Sandkasten** (sandbox): warm sand with pebbles and starfish.
+  - **Malbuch** (colouring book): crayon stars, hearts, suns and squiggles.
+  - **Sternenhimmel** (starry sky): a deep blue night full of stars.
+  - **Tafel** (chalkboard): a green board with chalk letters and sums.
+  - **Plain:** the usual macOS look.
+- **Light and dark.** The light themes follow your Mac's light or dark mode. Sternenhimmel and Tafel are night scenes, so they switch Kinder to dark mode while they're on.
 
 ### Browsing
 - **List view** with sortable Name, Size and Modified columns. Folders expand in place with ← and → or a double-click.

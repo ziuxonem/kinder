@@ -65,6 +65,8 @@ struct KinderApp: App {
                 Button("Filter") { store.searchFocusRequest += 1 }
                     .keyboardShortcut("f")
                 Divider()
+                Menu("Theme") { ThemePicker(store: store) }
+                Divider()
             }
             CommandMenu("Go") {
                 Button("Back") { store.goBack(store.active) }.keyboardShortcut("[")
@@ -179,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["KINDER_TABS_TEST"] != nil { TabsTest.run() }
         if let dir = ProcessInfo.processInfo.environment["KINDER_TREEWATCH_TEST"] { TreeWatchTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_CURSOR_TEST"] { CursorTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_LAN_TEST"] {
             // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
             let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))
@@ -629,6 +632,45 @@ enum TreeWatchTest {
                     }
                 }
             }
+        }
+    }
+}
+
+/// KINDER_THEME_TEST=<output folder>: split view with preview and folder tree, one snapshot per theme.
+enum ThemeTest {
+    @MainActor static func run(_ out: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current else { exit(2) }
+            if !store.split { store.toggleSplit() }
+            // KINDER_THEME_SHOWCASE=1: just the two panes on system folders, for the README pictures.
+            let showcase = ProcessInfo.processInfo.environment["KINDER_THEME_SHOWCASE"] != nil
+            store.showTree = !showcase
+            store.showPreview = !showcase
+            store.left.go(showcase ? URL(fileURLWithPath: "/Applications")
+                                   : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("may/app").normalized)
+            store.right.go(URL(fileURLWithPath: "/System/Library/Desktop Pictures").normalized)
+            store.setViewMode(.list, .left)
+            store.setViewMode(.thumbnails, .right)
+            var themes = Theme.allCases
+            @MainActor func next() {
+                guard !themes.isEmpty else { exit(0) }
+                let t = themes.removeFirst()
+                store.theme = t
+                // KINDER_THEME_LIGHT=1: show the light themes in light mode whatever the system uses.
+                if ProcessInfo.processInfo.environment["KINDER_THEME_LIGHT"] != nil, !t.forcesDark {
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    if let w = NSApp.windows.first(where: { $0.isVisible }), let v = w.contentView,
+                       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out).appendingPathComponent("\(t.rawValue).png"))
+                    }
+                    print("snap", t.rawValue); fflush(stdout)
+                    next()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { next() }
         }
     }
 }
