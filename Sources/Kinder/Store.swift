@@ -2101,6 +2101,27 @@ extension Store {
     }
 
     /// Moves a folder from the tree to the Trash (⌘Z puts it back). Panes inside it move up first.
+    /// Files dropped on the Trash in the sidebar: moved to the Trash, with Undo.
+    func trashDropped(_ urls: [URL]) -> Bool {
+        let local = urls.map(\.normalized).filter { $0.isFileURL && !isInTrash($0) }
+        guard !local.isEmpty else { NSSound.beep(); return false }
+        var moved: [(URL, URL)] = []
+        var failure: Error?
+        for u in local {
+            do { moved.append((u, try FileOps.trash(u))) } catch { failure = error; break }
+        }
+        if !moved.isEmpty {
+            pushUndo(moved.count == 1 ? "Moved “\(moved[0].0.lastPathComponent)” to Trash" : "Moved \(moved.count) items to Trash") {
+                for (original, trashed) in moved.reversed() { try FileManager.default.moveItem(at: trashed, to: original) }
+            }
+            for p in allPanes where p.flat { p.forget(Set(moved.map(\.0))) }
+            for (u, _) in moved { tree.refresh(u.parentFolder) }
+            reloadAll()
+        }
+        if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
+        return !moved.isEmpty
+    }
+
     func trashTreeFolder(_ url: URL) {
         let u = url.normalized
         guard canTrashTreeFolder(u) else { NSSound.beep(); flash("“\(u.lastPathComponent)” can't be moved to the Trash"); return }

@@ -450,10 +450,29 @@ private struct LocationRow: View {
             store.navigate(store.active, to: url)
             store.focusRequest += 1
         }
+        // Drop files here to move or copy them into this folder (the Trash: move them to the Trash).
+        .modifier(LocationDrop(store: store, url: url, isTrash: symbol == "trash"))
         .help(space.map { s -> String in
             let used = s.total > 0 ? 100 - Int(Double(s.free) * 100 / Double(s.total)) : 0
             return "\(Format.path(url))\n\(Format.bytes(s.free)) free of \(Format.bytes(s.total)) (\(used)% used)"
         } ?? Format.path(url))
+    }
+}
+
+private struct LocationDrop: ViewModifier {
+    let store: Store
+    let url: URL
+    let isTrash: Bool
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        if isTrash {
+            content
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 2).opacity(targeted ? 1 : 0))
+                .dropDestination(for: URL.self) { urls, _ in store.trashDropped(urls) } isTargeted: { targeted = $0 }
+        } else {
+            content.modifier(FolderDrop(store: store, folder: url.isWeb ? nil : url))
+        }
     }
 }
 
