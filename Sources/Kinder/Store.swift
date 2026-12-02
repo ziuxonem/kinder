@@ -303,8 +303,9 @@ final class Pane: Identifiable {
     }
 
     /// Removes items from the flat list right away (files just trashed); the watcher confirms later.
+    /// Drops items from the list at once (they were trashed or moved); the next reload confirms it.
     func forget(_ urls: Set<URL>) {
-        guard flat, !urls.isEmpty else { return }
+        guard !urls.isEmpty else { return }
         let gone = Set(urls.map(\.path))
         items.removeAll { gone.contains($0.url.path) }
         itemsByName = Dictionary(items.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -1333,24 +1334,45 @@ final class Store {
         // Select the row after the last deleted one, so ⌫ can be pressed repeatedly.
         p.selection = nextSelection(after: p.selection, in: list)
         let freed = knownSize(doomed.map(\.url))
-        var moved: [(URL, URL)] = []
-        var failure: Error?
-        for item in doomed {
-            do { moved.append((item.url, try FileOps.trash(item.url))) } catch { failure = error; break }
+        p.forget(Set(doomed.map(\.url))) // gone from the list now; the Trash may take a while (cloud folders)
+        trashInBackground(doomed.map(\.url)) { [self] moved, failure in
+            if !moved.isEmpty {
+                var label = moved.count == 1 ? "Moved “\(moved[0].0.lastPathComponent)” to Trash"
+                                             : "Moved \(moved.count) items to Trash"
+                if let freed, freed > 0, moved.count == doomed.count { label += ", \(Format.bytes(freed)) freed" }
+                pushUndo(label) {
+                    for (original, trashed) in moved.reversed() {
+                        try FileManager.default.moveItem(at: trashed, to: original)
+                    }
+                }
+            }
+            if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
+            reloadAll()
         }
-        if !moved.isEmpty {
-            var label = moved.count == 1 ? "Moved “\(moved[0].0.lastPathComponent)” to Trash"
-                                         : "Moved \(moved.count) items to Trash"
-            if let freed, freed > 0, moved.count == doomed.count { label += ", \(Format.bytes(freed)) freed" }
-            pushUndo(label) {
-                for (original, trashed) in moved.reversed() {
-                    try FileManager.default.moveItem(at: trashed, to: original)
+    }
+
+    /// Moves items to the Trash off the main thread. In cloud folders (Dropbox, iCloud Drive,
+    /// OneDrive…) macOS waits for the sync app to accept each change, which froze the window.
+    func trashInBackground(_ urls: [URL], stopAtError: Bool = true,
+                           done: @escaping @MainActor (_ moved: [(URL, URL)], _ failure: Error?) -> Void) {
+        let slow = DispatchWorkItem { [weak self] in
+            self?.flash("Moving to Trash… waiting for the sync app (Dropbox, iCloud…)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: slow)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var moved: [(URL, URL)] = []
+            var failure: Error?
+            for u in urls {
+                do { moved.append((u, try FileOps.trash(u))) } catch { failure = error; if stopAtError { break } }
+            }
+            DispatchQueue.main.async {
+                slow.cancel()
+                MainActor.assumeIsolated {
+                    if self.notice?.hasPrefix("Moving to Trash…") == true { self.notice = nil }
+                    done(moved, failure)
                 }
             }
         }
-        if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
-        if p.flat { p.forget(Set(moved.map(\.0))) } // gone from the list now, not after the watcher's delay
-        p.reload()
     }
 
     private func nextSelection(after selected: Set<URL>, in list: [FileItem]) -> Set<URL> {
@@ -2120,21 +2142,18 @@ extension Store {
     func trashDropped(_ urls: [URL]) -> Bool {
         let local = urls.map(\.normalized).filter { $0.isFileURL && !isInTrash($0) }
         guard !local.isEmpty else { NSSound.beep(); return false }
-        var moved: [(URL, URL)] = []
-        var failure: Error?
-        for u in local {
-            do { moved.append((u, try FileOps.trash(u))) } catch { failure = error; break }
-        }
-        if !moved.isEmpty {
-            pushUndo(moved.count == 1 ? "Moved “\(moved[0].0.lastPathComponent)” to Trash" : "Moved \(moved.count) items to Trash") {
-                for (original, trashed) in moved.reversed() { try FileManager.default.moveItem(at: trashed, to: original) }
+        for p in allPanes { p.forget(Set(local)) }
+        trashInBackground(local) { [self] moved, failure in
+            if !moved.isEmpty {
+                pushUndo(moved.count == 1 ? "Moved “\(moved[0].0.lastPathComponent)” to Trash" : "Moved \(moved.count) items to Trash") {
+                    for (original, trashed) in moved.reversed() { try FileManager.default.moveItem(at: trashed, to: original) }
+                }
+                for (u, _) in moved { tree.refresh(u.parentFolder) }
             }
-            for p in allPanes where p.flat { p.forget(Set(moved.map(\.0))) }
-            for (u, _) in moved { tree.refresh(u.parentFolder) }
+            if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
             reloadAll()
         }
-        if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
-        return !moved.isEmpty
+        return true
     }
 
     func trashTreeFolder(_ url: URL) {
@@ -2150,18 +2169,18 @@ extension Store {
                 syncBrowsing = saved
             }
         }
-        do {
-            let trashed = try FileOps.trash(u)
-            pushUndo("Moved “\(u.lastPathComponent)” to Trash") {
-                try FileManager.default.moveItem(at: trashed, to: u)
-                Store.current?.tree.refresh(parent)
+        for p in allPanes { p.forget([u]) }
+        trashInBackground([u]) { [self] moved, failure in
+            if let (_, trashed) = moved.first {
+                pushUndo("Moved “\(u.lastPathComponent)” to Trash") {
+                    try FileManager.default.moveItem(at: trashed, to: u)
+                    Store.current?.tree.refresh(parent)
+                }
+                tree.highlighted = parent
             }
+            if let failure { NSSound.beep(); flash("Couldn't move to Trash: \(failure.localizedDescription)") }
             tree.refresh(parent)
-            tree.highlighted = parent
             reloadAll()
-        } catch {
-            NSSound.beep()
-            flash("Couldn't move to Trash: \(error.localizedDescription)")
         }
     }
 }

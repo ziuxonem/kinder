@@ -205,14 +205,11 @@ final class DuplicateSession {
     func trashMarked() {
         let (ok, changed) = targets()
         guard !ok.isEmpty else { NSSound.beep(); return }
-        var moved: [(URL, URL)] = []
-        var failed = 0
-        for f in ok {
-            if let t = try? FileOps.trash(f.url) { moved.append((f.url, t)) } else { failed += 1 }
-        }
-        finish(moved.map(\.0), verb: "Moved", place: "to the Trash", changed: changed, failed: failed) { [weak self] in
-            for (original, trashed) in moved.reversed() { try FileManager.default.moveItem(at: trashed, to: original) }
-            self?.unresolve(moved.map(\.0))
+        store?.trashInBackground(ok.map(\.url), stopAtError: false) { [weak self] moved, _ in
+            self?.finish(moved.map(\.0), verb: "Moved", place: "to the Trash", changed: changed, failed: ok.count - moved.count) { [weak self] in
+                for (original, trashed) in moved.reversed() { try FileManager.default.moveItem(at: trashed, to: original) }
+                self?.unresolve(moved.map(\.0))
+            }
         }
     }
 
@@ -259,14 +256,15 @@ final class DuplicateSession {
         guard unchanged(f) else {
             NSSound.beep(); store?.flash("“\(f.url.lastPathComponent)” changed since the scan and was left alone"); return
         }
-        do {
-            let t = try FileOps.trash(f.url)
-            finish([f.url], verb: "Moved", place: "to the Trash", changed: 0, failed: 0) { [weak self] in
-                try FileManager.default.moveItem(at: t, to: f.url)
-                self?.unresolve([f.url])
+        store?.trashInBackground([f.url]) { [weak self] moved, failure in
+            if let (_, t) = moved.first {
+                self?.finish([f.url], verb: "Moved", place: "to the Trash", changed: 0, failed: 0) { [weak self] in
+                    try FileManager.default.moveItem(at: t, to: f.url)
+                    self?.unresolve([f.url])
+                }
+            } else if let failure {
+                NSSound.beep(); self?.store?.flash("Couldn't move to the Trash: \(failure.localizedDescription)")
             }
-        } catch {
-            NSSound.beep(); store?.flash("Couldn't move to the Trash: \(error.localizedDescription)")
         }
     }
 

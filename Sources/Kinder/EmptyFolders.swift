@@ -66,11 +66,13 @@ extension Store {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        var moved: [(URL, URL)] = []
-        var failure: Error?
-        for u in found {
-            do { moved.append((u, try FileOps.trash(u))) } catch { failure = error }
+        for p in allPanes { p.forget(Set(found)) }
+        trashInBackground(found, stopAtError: false) { [self] moved, failure in
+            finishRemoveEmpty(moved, failure, root: root)
         }
+    }
+
+    private func finishRemoveEmpty(_ moved: [(URL, URL)], _ failure: Error?, root: URL) {
         if !moved.isEmpty {
             pushUndo(moved.count == 1 ? "Moved empty folder “\(moved[0].0.lastPathComponent)” to Trash"
                                       : "Moved \(moved.count) empty folders to Trash") {
@@ -80,10 +82,9 @@ extension Store {
                 }
                 Store.current?.tree.refresh(root)
             }
-            for p in allPanes where p.flat { p.forget(Set(moved.map(\.0))) }
             tree.refresh(root)
-            reloadAll()
         }
+        reloadAll()
         if let failure { NSSound.beep(); flash("Couldn't move some folders to Trash: \(failure.localizedDescription)") }
     }
 }

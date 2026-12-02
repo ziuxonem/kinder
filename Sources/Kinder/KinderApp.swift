@@ -211,6 +211,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_TRASH_HANG"] {
+            // Trash with a slow sync app (run with KINDER_SLOW_TRASH=3): the window must keep
+            // responding, and the file must leave the list at once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    let p = store.left
+                    guard let target = store.visible(.left).first(where: { $0.name == "doomed.txt" })?.url else { print("no doomed.txt"); exit(2) }
+                    var last = Date(), worst = 0.0
+                    let probe = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+                        worst = max(worst, Date().timeIntervalSince(last)); last = Date()
+                    }
+                    let t0 = Date()
+                    p.selection = [target]
+                    store.trashSelection(.left)
+                    print(String(format: "trashSelection returned after %.2f s; still listed: %@", Date().timeIntervalSince(t0),
+                                 store.visible(.left).contains { $0.url == target } ? "yes" : "no"))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                        probe.invalidate()
+                        print(String(format: "longest main-thread gap while trashing: %.2f s", worst))
+                        print("on disk:", FileManager.default.fileExists(atPath: target.path) ? "still there" : "gone",
+                              "| listed:", store.visible(.left).map(\.name).sorted(), "| notice:", store.notice ?? "-")
+                        fflush(stdout); exit(0)
+                    }
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_FLAT_QUIET"] {
             // Flat list: actions must never empty the list. Prints the item count over time after each.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -1019,11 +1048,13 @@ enum DupTest {
                 let marked = d.markedFiles.map(\.file.url)
                 @MainActor func exist() -> Int { marked.filter { FileManager.default.fileExists(atPath: $0.path) }.count }
                 if action == "trash" {
-                    d.trashMarked()
-                    print("after trash: groups", d.groups.count, "marked files still there:", exist(), "of", marked.count, "| undo:", store.undoLabel ?? "-")
-                    store.undo()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        print("after undo: groups", d.groups.count, "files back:", exist(), "of", marked.count); fflush(stdout); exit(0)
+                    d.trashMarked() // runs in the background: report once it's done
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        print("after trash: groups", d.groups.count, "marked files still there:", exist(), "of", marked.count, "| undo:", store.undoLabel ?? "-")
+                        store.undo()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            print("after undo: groups", d.groups.count, "files back:", exist(), "of", marked.count); fflush(stdout); exit(0)
+                        }
                     }
                     return
                 }
@@ -1031,6 +1062,7 @@ enum DupTest {
                     let f = g.files[1]
                     let before = d.groups.first?.files.count ?? 0
                     d.trashOne(f)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     print("after trashing one:", FileManager.default.fileExists(atPath: f.url.path) ? "still there" : "gone",
                           "| group files", before, "→", d.groups.first(where: { $0.id == g.id || $0.files[0].url == g.files[0].url })?.files.count ?? 0,
                           "| undo:", store.undoLabel ?? "-")
@@ -1038,6 +1070,7 @@ enum DupTest {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                         print("after undo:", FileManager.default.fileExists(atPath: f.url.path) ? "back" : "missing",
                               "| groups", d.groups.count); fflush(stdout); exit(0)
+                    }
                     }
                     return
                 }

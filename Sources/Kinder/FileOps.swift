@@ -31,6 +31,8 @@ enum FileOps {
 
     @discardableResult
     static func trash(_ url: URL) throws -> URL {
+        // Test hook: act like a slow sync app (Dropbox) that makes the Trash wait.
+        if let s = ProcessInfo.processInfo.environment["KINDER_SLOW_TRASH"], let secs = Double(s) { Thread.sleep(forTimeInterval: secs) }
         var result: NSURL?
         try fm.trashItem(at: url, resultingItemURL: &result)
         return (result as URL?) ?? url
