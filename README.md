@@ -2,7 +2,7 @@
 
 A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/SwiftUI with no third-party dependencies, and it reaches across your disks, SFTP servers, the web and the devices on your local network.
 
-**Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them. Downloads land straight in the folder shown in the other pane, so you don't have to dig them out of ~/Downloads.
+**Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them.
 
 ![Explorer in dark mode: Disk Usage on the left, a photo library in a web pane on the right](pics/web-pane.webp)
 
@@ -72,7 +72,6 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 ### Web pane: a browser tab beside your files
 - **Any pane can be a browser tab.** Type a web address in Go to Address (⌘L) and the pane shows the page, with Back, Forward, Reload, a load-progress bar and tabs like any other pane. This is handy for NAS dashboards, document archives, photo libraries, cloud drives and self-hosted apps.
 - **Upload by dragging.** Drag files from the other pane onto the page. When a page shows an upload button, the file picker starts in the other pane's folder.
-- **Downloads go where you're looking.** A download is saved into the folder open in the other pane (or ~/Downloads when there's none), and the new file is selected there.
 - **Sign-ins persist.** Cookies and sign-ins are kept between launches, so your web apps stay signed in.
 
 ### Network sharing
