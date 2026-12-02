@@ -985,6 +985,13 @@ final class Store {
             navigate(side, to: only.url)
             return
         }
+        // A Finder alias to a folder: go there instead of handing it to Finder.
+        if items.count == 1, let only = items.first, only.url.isFileURL,
+           (try? only.url.resourceValues(forKeys: [.isAliasFileKey]))?.isAliasFile == true,
+           let target = try? URL(resolvingAliasFileAt: only.url), FileOps.isDirectory(target) {
+            navigate(side, to: target)
+            return
+        }
         if p.isRemote {
             openRemote(side, items.filter { !$0.isDir })
             return

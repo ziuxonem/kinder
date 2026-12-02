@@ -327,6 +327,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let paths = ProcessInfo.processInfo.environment["KINDER_ITEM_TEST"] {
+            // How items are classified: "path:path:…" → isDir / isSymlink / isPackage / size.
+            for p in paths.split(separator: ":") {
+                if let i = FileItem(url: URL(fileURLWithPath: String(p))) {
+                    print(i.name, "dir:", i.isDir, "symlink:", i.isSymlink, "package:", i.isPackage, "size:", i.size)
+                } else { print(p, "unreadable") }
+            }
+            fflush(stdout); exit(0)
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_MEM_TEST"] {
             // Memory: file icons, thumbnails at 1024 px and 40 full-size previews of the photos in
             // the folder, with the footprint after each step.

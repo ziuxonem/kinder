@@ -34,11 +34,14 @@ struct FileItem: Identifiable, Hashable {
         guard let v = try? url.resourceValues(forKeys: Set(Self.keys)) else { return nil }
         self.url = url
         name = url.lastPathComponent
-        isPackage = v.isPackage ?? false
-        isDir = (v.isDirectory ?? false) && !isPackage
-        isHidden = (v.isHidden ?? false) || name.hasPrefix(".")
         isSymlink = v.isSymbolicLink ?? false
-        if v.isDirectory == true && !isPackage {
+        // A symlink to a folder (e.g. ~/Dropbox → ~/Library/CloudStorage/Dropbox) opens like the folder.
+        var target = v
+        if isSymlink, let t = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) { target = t }
+        isPackage = target.isPackage ?? false
+        isDir = (target.isDirectory ?? false) && !isPackage
+        isHidden = (v.isHidden ?? false) || name.hasPrefix(".")
+        if isDir {
             size = -1
         } else {
             size = Int64(v.fileSize ?? v.totalFileAllocatedSize ?? 0)
