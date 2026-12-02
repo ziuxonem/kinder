@@ -238,7 +238,7 @@ enum SelectOnPress {
     private static var monitor: Any?
 
     @MainActor static func install() {
-        guard monitor == nil, ProcessInfo.processInfo.environment["EXPLORER_NO_SELECT_ON_PRESS"] == nil else { return }
+        guard monitor == nil, ProcessInfo.processInfo.environment["KINDER_NO_SELECT_ON_PRESS"] == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             MainActor.assumeIsolated { handle(event) }
             return event
@@ -306,7 +306,7 @@ struct RatioDivider: View {
     }
 }
 
-/// If the main thread stops responding for 3 s, saves a stack sample to ~/Library/Logs/Explorer/
+/// If the main thread stops responding for 3 s, saves a stack sample to ~/Library/Logs/Kinder/
 /// (once per hang) so the cause can be found afterwards.
 enum HangRecorder {
     private static var started = false
@@ -331,13 +331,13 @@ enum HangRecorder {
                 answered.wait() // until the main thread is back
             }
         }
-        thread.name = "explorer.hang-recorder"
+        thread.name = "kinder.hang-recorder"
         thread.qualityOfService = .utility
         thread.start()
     }
 
     private static func record() {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Explorer", isDirectory: true)
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Kinder", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd_HH-mm-ss"

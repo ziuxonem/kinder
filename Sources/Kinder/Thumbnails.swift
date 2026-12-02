@@ -10,12 +10,12 @@ final class ThumbDB: @unchecked Sendable {
     static let shared = ThumbDB()
     let url: URL
     private var db: OpaquePointer?
-    private let queue = DispatchQueue(label: "explorer.thumbdb")
+    private let queue = DispatchQueue(label: "kinder.thumbdb")
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private init() {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Explorer", isDirectory: true)
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kinder", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         url = dir.appendingPathComponent("thumbnails.sqlite")
         open()

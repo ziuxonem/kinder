@@ -1,12 +1,12 @@
 import SwiftUI
 import WebKit
 
-struct ExplorerApp: App {
+struct KinderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store = Store()
 
     var body: some Scene {
-        Window("Explorer", id: "main") {
+        Window("Kinder", id: "main") {
             ContentView(store: store)
                 .frame(minWidth: 760, minHeight: 320)
         }
@@ -156,30 +156,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HangRecorder.start()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        if ProcessInfo.processInfo.environment["EXPLORER_RESIZE_TEST"] != nil { ResizeTest.run() }
-        if let path = ProcessInfo.processInfo.environment["EXPLORER_KEY_TEST"] { KeyTest.run(deleting: path) }
-        if ProcessInfo.processInfo.environment["EXPLORER_DU_TEST"] != nil { DUTest.run() }
-        if ProcessInfo.processInfo.environment["EXPLORER_GRID_TEST"] != nil { GridTest.run() }
-        if let dir = ProcessInfo.processInfo.environment["EXPLORER_PREVIEW_TEST"] { PreviewTest.run(dir) }
-        if ProcessInfo.processInfo.environment["EXPLORER_CLICK_TEST"] != nil { ClickTest.run() }
-        if ProcessInfo.processInfo.environment["EXPLORER_HANG_TEST"] != nil {
+        if ProcessInfo.processInfo.environment["KINDER_RESIZE_TEST"] != nil { ResizeTest.run() }
+        if let path = ProcessInfo.processInfo.environment["KINDER_KEY_TEST"] { KeyTest.run(deleting: path) }
+        if ProcessInfo.processInfo.environment["KINDER_DU_TEST"] != nil { DUTest.run() }
+        if ProcessInfo.processInfo.environment["KINDER_GRID_TEST"] != nil { GridTest.run() }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_PREVIEW_TEST"] { PreviewTest.run(dir) }
+        if ProcessInfo.processInfo.environment["KINDER_CLICK_TEST"] != nil { ClickTest.run() }
+        if ProcessInfo.processInfo.environment["KINDER_HANG_TEST"] != nil {
             // Developer check: freeze the main thread for 5 s, then report whether a sample was saved.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 Thread.sleep(forTimeInterval: 5)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Explorer")
+                    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Kinder")
                     let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
                     print("hang samples:", files.filter { $0.hasPrefix("hang-") }.count)
                     fflush(stdout); exit(0)
                 }
             }
         }
-        if let dir = ProcessInfo.processInfo.environment["EXPLORER_TREE_TEST"] { TreeTest.run(dir) }
-        if let spec = ProcessInfo.processInfo.environment["EXPLORER_SYNC_TEST"] { SyncTest.run(spec) }
-        if ProcessInfo.processInfo.environment["EXPLORER_TABS_TEST"] != nil { TabsTest.run() }
-        if let dir = ProcessInfo.processInfo.environment["EXPLORER_TREEWATCH_TEST"] { TreeWatchTest.run(dir) }
-        if let dir = ProcessInfo.processInfo.environment["EXPLORER_CURSOR_TEST"] { CursorTest.run(dir) }
-        if let dir = ProcessInfo.processInfo.environment["EXPLORER_LAN_TEST"] {
+        if let dir = ProcessInfo.processInfo.environment["KINDER_TREE_TEST"] { TreeTest.run(dir) }
+        if let spec = ProcessInfo.processInfo.environment["KINDER_SYNC_TEST"] { SyncTest.run(spec) }
+        if ProcessInfo.processInfo.environment["KINDER_TABS_TEST"] != nil { TabsTest.run() }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_TREEWATCH_TEST"] { TreeWatchTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_CURSOR_TEST"] { CursorTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_LAN_TEST"] {
             // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
             let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))
             s.onActivity = { print("activity:", $0); fflush(stdout) }
@@ -190,20 +190,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Folders and files sent by other apps (default file browser, `open -a Explorer …`).
+    /// Folders and files sent by other apps (default file browser, `open -a Kinder …`).
     func application(_ application: NSApplication, open urls: [URL]) {
         if let store = Store.current { store.reveal(urls) } else { Store.pendingOpen += urls }
     }
 }
 
-/// Developer check: EXPLORER_RESIZE_TEST=1 resizes the window 120 times and prints the time per step.
+/// Developer check: KINDER_RESIZE_TEST=1 resizes the window 120 times and prints the time per step.
 enum ResizeTest {
     @MainActor static func run() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
             let start = w.frame
             var times: [Double] = []
-            for i in 0..<(Int(ProcessInfo.processInfo.environment["EXPLORER_RESIZE_TEST"] ?? "") ?? 120) {
+            for i in 0..<(Int(ProcessInfo.processInfo.environment["KINDER_RESIZE_TEST"] ?? "") ?? 120) {
                 var f = start
                 f.size.width = start.width - 300 + CGFloat(i % 60) * 10
                 let t = Date()
@@ -238,7 +238,7 @@ enum ResizeTest {
     }
 }
 
-/// Developer check: EXPLORER_KEY_TEST=/folder (containing "sub/" and "victim.txt"): presses → and ← on
+/// Developer check: KINDER_KEY_TEST=/folder (containing "sub/" and "victim.txt"): presses → and ← on
 /// "sub" and ⌫ on "victim.txt", and reports what happened.
 enum KeyTest {
     @MainActor static func run(deleting folder: String) {
@@ -275,7 +275,7 @@ enum KeyTest {
     }
 }
 
-/// Developer check: EXPLORER_DU_TEST=1 with the left pane on a folder containing "sub/a/b/" in Disk Usage
+/// Developer check: KINDER_DU_TEST=1 with the left pane on a folder containing "sub/a/b/" in Disk Usage
 /// mode: writes 3 MB deep inside and reports whether "sub" updates by itself, without flicker.
 enum DUTest {
     @MainActor static func run() {
@@ -309,7 +309,7 @@ enum DUTest {
     }
 }
 
-/// Developer check: EXPLORER_GRID_TEST=1 with the left pane in thumbnail view and the folder tree shown:
+/// Developer check: KINDER_GRID_TEST=1 with the left pane in thumbnail view and the folder tree shown:
 /// presses →, →, ↓ and reports the selection, the grid's columns and the tree's state.
 enum GridTest {
     @MainActor static func run() {
@@ -340,7 +340,7 @@ enum GridTest {
     }
 }
 
-/// Developer check: EXPLORER_PREVIEW_TEST=/folder: reports how each file would be previewed, times the
+/// Developer check: KINDER_PREVIEW_TEST=/folder: reports how each file would be previewed, times the
 /// photo decode, then shows the preview panel for a photo and steps to the next one.
 enum PreviewTest {
     @MainActor static func run(_ dir: String) {
@@ -386,7 +386,7 @@ enum PreviewTest {
     }
 }
 
-/// Developer check: EXPLORER_CLICK_TEST=1 clicks items in the left pane with real mouse events and
+/// Developer check: KINDER_CLICK_TEST=1 clicks items in the left pane with real mouse events and
 /// reports how long until each shows as selected.
 enum ClickTest {
     @MainActor static func run() {
@@ -414,7 +414,7 @@ enum ClickTest {
             }
             var results: [Double] = []
             @MainActor func click(_ i: Int) {
-                if i == points.count, ProcessInfo.processInfo.environment["EXPLORER_DOUBLE"] != nil {
+                if i == points.count, ProcessInfo.processInfo.environment["KINDER_DOUBLE"] != nil {
                     // Double-click the first row (a folder) the way the mouse does: two presses, clickCount 1 then 2.
                     let (pt, _) = points[0]
                     let before = p.url
@@ -431,7 +431,7 @@ enum ClickTest {
                     return
                 }
                 guard i < points.count else {
-                    if ProcessInfo.processInfo.environment["EXPLORER_DOUBLE"] != nil { click(points.count); return }
+                    if ProcessInfo.processInfo.environment["KINDER_DOUBLE"] != nil { click(points.count); return }
                     let s = results.sorted()
                     print(p.viewMode.rawValue, "click → selected ms:", results.map { String(format: "%.0f", $0) }.joined(separator: " "),
                           "median:", s.isEmpty ? "-" : String(format: "%.0f", s[s.count / 2]))
@@ -446,7 +446,7 @@ enum ClickTest {
                 }
                 let start = Date()
                 // Press, and release only 300 ms later (like a real click held a moment).
-                let hold = ProcessInfo.processInfo.environment["EXPLORER_CLICK_HOLD"] != nil
+                let hold = ProcessInfo.processInfo.environment["KINDER_CLICK_HOLD"] != nil
                 for type in hold ? [NSEvent.EventType.leftMouseDown] : [.leftMouseDown, .leftMouseUp] {
                     NSApp.postEvent(NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                         windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
@@ -489,7 +489,7 @@ enum ClickTest {
     }
 }
 
-/// Developer check: EXPLORER_TREE_TEST=/folder/victim: with the left pane inside "victim", focuses the
+/// Developer check: KINDER_TREE_TEST=/folder/victim: with the left pane inside "victim", focuses the
 /// tree on it, presses ⌦, then ⌘Z, then tries ⌦ on the home folder.
 enum TreeTest {
     @MainActor static func run(_ path: String) {
@@ -526,7 +526,7 @@ enum TreeTest {
     }
 }
 
-/// Developer check: EXPLORER_SYNC_TEST="/local/dir|sftp://user@host:port/dir|direction|delete" plans a
+/// Developer check: KINDER_SYNC_TEST="/local/dir|sftp://user@host:port/dir|direction|delete" plans a
 /// sync between the two folders, prints the plan, runs it, then prints the plan again (should be empty).
 enum SyncTest {
     static func run(_ spec: String) {
@@ -547,7 +547,7 @@ enum SyncTest {
     }
 }
 
-/// Developer check: EXPLORER_TABS_TEST=1 opens tabs, switches with ⌃Tab, closes with ⌘W, and prints the state.
+/// Developer check: KINDER_TABS_TEST=1 opens tabs, switches with ⌃Tab, closes with ⌘W, and prints the state.
 enum TabsTest {
     @MainActor static func run() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -567,7 +567,7 @@ enum TabsTest {
             store.newTab(.left, url: URL(fileURLWithPath: "/System"))
             state("after 2 new tabs:")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if let out = ProcessInfo.processInfo.environment["EXPLORER_SNAPSHOT"], let v = w.contentView,
+                if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let v = w.contentView,
                    let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                     v.cacheDisplay(in: v.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
@@ -596,7 +596,7 @@ enum TabsTest {
     }
 }
 
-/// Developer check: EXPLORER_TREEWATCH_TEST=/tmp/dir changes folders on disk and prints what the tree shows.
+/// Developer check: KINDER_TREEWATCH_TEST=/tmp/dir changes folders on disk and prints what the tree shows.
 enum TreeWatchTest {
     @MainActor static func run(_ path: String) {
         let fm = FileManager.default
@@ -633,7 +633,7 @@ enum TreeWatchTest {
     }
 }
 
-/// EXPLORER_CURSOR_TEST=<folder with a…f>: Shift+Arrow cursor tracking (list and grid), new file.
+/// KINDER_CURSOR_TEST=<folder with a…f>: Shift+Arrow cursor tracking (list and grid), new file.
 enum CursorTest {
     @MainActor static func run(_ path: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -658,7 +658,7 @@ enum CursorTest {
                 store.newFile(.left, ext: "md")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     st("new md:")
-                    if let out = ProcessInfo.processInfo.environment["EXPLORER_SNAPSHOT"], let w = NSApp.windows.first(where: { $0.isVisible }),
+                    if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let w = NSApp.windows.first(where: { $0.isVisible }),
                        let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                         v.cacheDisplay(in: v.bounds, to: rep)
                         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))

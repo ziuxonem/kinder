@@ -251,7 +251,7 @@ struct SyncItem: Identifiable, Hashable {
             }
         default:
             // Server to server: through a temporary local copy.
-            let tmpDir = fm.temporaryDirectory.appendingPathComponent("Explorer-sync-\(UUID().uuidString)", isDirectory: true)
+            let tmpDir = fm.temporaryDirectory.appendingPathComponent("Kinder-sync-\(UUID().uuidString)", isDirectory: true)
             try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: tmpDir) }
             let tmp = tmpDir.appendingPathComponent(src.lastPathComponent)

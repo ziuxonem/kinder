@@ -27,7 +27,7 @@ extension Store {
     // MARK: Show in Finder
 
     /// Always Finder, by name: the usual "reveal in file viewer" calls would come straight back
-    /// here when Explorer is the default file browser.
+    /// here when Kinder is the default file browser.
     /// `select`: reveal the items in their folder; otherwise open the folders themselves.
     func showInFinder(_ urls: [URL], select: Bool) {
         let urls = urls.filter(\.isFileURL)
@@ -54,7 +54,7 @@ extension Store {
 
     static let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
 
-    /// Explorer opens folders for other apps (and is the NSFileViewer for "Show in Finder" requests).
+    /// Kinder opens folders for other apps (and is the NSFileViewer for "Show in Finder" requests).
     var isDefaultFileBrowser: Bool {
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: .folder) else { return false }
         return Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier
@@ -64,18 +64,18 @@ extension Store {
         let turnOn = !isDefaultFileBrowser
         let alert = NSAlert()
         if turnOn {
-            alert.messageText = "Use Explorer as the default file browser?"
+            alert.messageText = "Use Kinder as the default file browser?"
             alert.informativeText = """
-                Folders opened from other apps will open in Explorer, and apps that use the standard \
+                Folders opened from other apps will open in Kinder, and apps that use the standard \
                 “Show in Finder” request will show files here. Finder itself (Desktop, Dock, Open and \
                 Save dialogs) keeps working as before.
 
                 You can switch back to Finder from the same menu item.
                 """
             if !Bundle.main.bundlePath.hasPrefix("/Applications/") {
-                alert.informativeText += "\n\nExplorer isn't in /Applications; if you move it later, turn this on again."
+                alert.informativeText += "\n\nKinder isn't in /Applications; if you move it later, turn this on again."
             }
-            alert.addButton(withTitle: "Use Explorer")
+            alert.addButton(withTitle: "Use Kinder")
         } else {
             alert.messageText = "Go back to Finder as the default file browser?"
             alert.addButton(withTitle: "Use Finder")
@@ -84,7 +84,7 @@ extension Store {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         // Read by AppKit's "reveal in file viewer" (NSWorkspace.activateFileViewerSelecting).
-        let id = Bundle.main.bundleIdentifier ?? "local.explorer.app"
+        let id = Bundle.main.bundleIdentifier ?? "local.kinder.app"
         CFPreferencesSetAppValue("NSFileViewer" as CFString, turnOn ? id as CFString : nil, kCFPreferencesAnyApplication)
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
 
@@ -95,7 +95,7 @@ extension Store {
                     NSSound.beep()
                     self.flash("Couldn't change the default file browser: \(error.localizedDescription)")
                 } else {
-                    self.flash(turnOn ? "Explorer is now the default file browser" : "Finder is the default file browser again")
+                    self.flash(turnOn ? "Kinder is now the default file browser" : "Finder is the default file browser again")
                 }
                 self.defaultBrowserVersion += 1
             }
@@ -141,7 +141,7 @@ extension Store {
         }
     }
 
-    /// Writes a small .command script that runs ssh (reusing Explorer's connection when it's open)
+    /// Writes a small .command script that runs ssh (reusing Kinder's connection when it's open)
     /// and opens it in Terminal.
     private func openRemoteTerminal(_ dir: URL) {
         func shq(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -150,7 +150,7 @@ extension Store {
         let script = """
             #!/bin/sh
             rm -f "$0"
-            exec ssh -t -p \(dir.port ?? 22) -o ControlMaster=auto -o ControlPath=/tmp/explorer-\(getuid())/%C \(shq(target)) \(shq(remote))
+            exec ssh -t -p \(dir.port ?? 22) -o ControlMaster=auto -o ControlPath=/tmp/kinder-\(getuid())/%C \(shq(target)) \(shq(remote))
 
             """
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("ssh-\(dir.host ?? "server")-\(UUID().uuidString.prefix(6)).command")
@@ -259,7 +259,7 @@ extension Store {
     }
 
     /// Runs an AppleScript for Finder in a separate process, off the main thread: waiting for
-    /// Finder (or for the "allow Explorer to control Finder" prompt) must never freeze the window.
+    /// Finder (or for the "allow Kinder to control Finder" prompt) must never freeze the window.
     /// Returns the error text, or nil on success.
     static func runFinderScript(_ source: String) async -> String? {
         await Task.detached {

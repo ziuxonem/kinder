@@ -107,7 +107,7 @@ final class DiskUsageWalker {
 }
 
 /// Watches every folder Disk Usage has measured (recursively, via FSEvents) and drops cached sizes
-/// for whatever changes below it — by Explorer or any other app. One stream for all of them;
+/// for whatever changes below it — by Kinder or any other app. One stream for all of them;
 /// macOS batches the events, so the cost is negligible.
 final class DUWatcher {
     @MainActor static let shared = DUWatcher()

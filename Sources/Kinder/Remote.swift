@@ -84,14 +84,14 @@ struct SFTPError: LocalizedError {
 /// ControlMaster socket, so only the first call per host logs in. Passwords come from
 /// the Keychain through SSH_ASKPASS, which points at this app's own binary (see Entry).
 enum SFTP {
-    static let askpassEnv = "EXPLORER_ASKPASS_ACCOUNT"
+    static let askpassEnv = "KINDER_ASKPASS_ACCOUNT"
 
     static func account(user: String, host: String, port: Int) -> String { "\(user)@\(host):\(port)" }
     static func account(_ url: URL) -> String { account(user: url.user ?? "", host: url.host ?? "", port: url.port ?? 22) }
 
     /// Short path: unix socket paths are limited to ~104 bytes.
     private static let controlDir: String = {
-        let dir = "/tmp/explorer-\(getuid())"
+        let dir = "/tmp/kinder-\(getuid())"
         Darwin.mkdir(dir, 0o700)
         return dir
     }()
@@ -116,7 +116,7 @@ enum SFTP {
                     "-o", "ServerAliveInterval=30"]
         if let port = url.port { args += ["-P", String(port)] }
         // Developer hook: extra ssh options for tests (e.g. a throwaway key and known_hosts file).
-        if let extra = ProcessInfo.processInfo.environment["EXPLORER_SSH_EXTRA"] {
+        if let extra = ProcessInfo.processInfo.environment["KINDER_SSH_EXTRA"] {
             args += extra.split(separator: " ").map(String.init)
         }
         args.append(url.user.map { "\($0)@\(host)" } ?? host)
@@ -256,7 +256,7 @@ enum SFTP {
     /// Where remote files are downloaded to for opening.
     static func cacheFolder(for url: URL) -> URL {
         let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Explorer", isDirectory: true)
+            .appendingPathComponent("Kinder", isDirectory: true)
             .appendingPathComponent((url.host ?? "remote") + url.deletingLastPathComponent().path, isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
@@ -266,6 +266,7 @@ enum SFTP {
 // MARK: - Keychain
 
 enum Keychain {
+    // Kept from the app's earlier name (Explorer) so saved passwords stay readable.
     private static let service = "explorer.sftp"
 
     static func password(account: String) -> String? {
@@ -292,7 +293,7 @@ enum Keychain {
         guard !password.isEmpty else { return }
         var add = base
         add[kSecValueData as String] = Data(password.utf8)
-        add[kSecAttrLabel as String] = "Explorer SFTP (\(account))"
+        add[kSecAttrLabel as String] = "Kinder SFTP (\(account))"
         SecItemAdd(add as CFDictionary, nil)
     }
 }
@@ -310,6 +311,7 @@ enum Entry {
             print(pw)
             exit(0)
         }
-        ExplorerApp.main()
+        Migration.fromExplorer()
+        KinderApp.main()
     }
 }

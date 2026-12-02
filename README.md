@@ -1,10 +1,12 @@
-# Explorer
+# Kinder
+
+*Kinder* is a play on Finder.
 
 A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/SwiftUI with no third-party dependencies, and it reaches across your disks, SFTP servers, the web and the devices on your local network.
 
 **Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them.
 
-![Explorer in dark mode: Disk Usage on the left, a photo library in a web pane on the right](pics/web-pane.webp)
+![Kinder in dark mode: Disk Usage on the left, a photo library in a web pane on the right](pics/web-pane.webp)
 
 On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich) is open in a web pane.
 
@@ -32,7 +34,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Select by Pattern…** (⌘S): choose a wildcard pattern to Include or Exclude, or a ready-made set (All Files, All Folders, Pictures, Videos, Audio, Documents, Archives, Code, Larger than 100 MB or 1 GB, Top 10 by Size). Invert Selection is ⇧⌘I.
 - **Open With** for one file, or **Always Open With** for every file of that type. Show Package Contents for app bundles.
 - **Copy Path** (⌥⌘C), **Show in Finder** (⇧⌘R), and **Open in Terminal** (⌥⌘T), with a choice of Terminal app.
-- **Use as Default File Browser** makes Explorer open folders that other apps reveal.
+- **Use as Default File Browser** makes Kinder open folders that other apps reveal.
 
 ### File operations
 - **Copy or Move to the other pane** (F5 or ⇧⌘C, F6 or ⇧⌘M) with progress. On APFS a copy on the same volume is an instant clone.
@@ -113,15 +115,17 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 ## Build
 
 ```sh
-./build.sh            # builds build/Explorer.app
-./build.sh --run      # builds and launches it
-./build.sh --install  # builds, copies to /Applications and launches that copy
+./build.sh
 ```
+
+This builds Kinder, installs it to `/Applications` (quitting the running copy first) and launches it. No app bundle is left in the project folder.
 
 The build uses a shared Swift module cache at `~/may/app/swift-module-cache`, which is created if missing. Edit `build.sh` to put it somewhere else.
 
-If a certificate named "Explorer Local Signing" exists in your login keychain, the app is signed with it. A stable signature keeps macOS's folder access and Full Disk Access permissions across rebuilds. Otherwise the app is signed ad hoc.
+If a code-signing certificate named "Kinder Local Signing" (or "Explorer Local Signing", from the app's earlier name) is in your login keychain, the app is signed with it. A stable signature keeps macOS's folder access and Full Disk Access permissions across rebuilds. Otherwise the app is signed ad hoc.
+
+Kinder used to be called Explorer. On its first launch it takes over Explorer's settings, thumbnail cache and web sign-ins.
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share Explorer for any non-commercial purpose. Commercial use is not permitted.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). You may use, change and share Kinder for any non-commercial purpose. Commercial use is not permitted.

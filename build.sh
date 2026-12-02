@@ -1,38 +1,35 @@
 #!/bin/bash
-# Builds build/Explorer.app.
-#   --run      launch it afterwards
-#   --install  copy it to /Applications and launch that copy
+# Builds Kinder, installs it to /Applications (quitting the running copy) and launches it.
 set -euo pipefail
 cd "$(dirname "$0")"
 swift build -c release -Xswiftc -module-cache-path -Xswiftc "$HOME/may/app/swift-module-cache"
-APP=build/Explorer.app
-rm -rf "$APP"
+
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Kinder.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/Explorer "$APP/Contents/MacOS/Explorer"
+cp .build/release/Kinder "$APP/Contents/MacOS/Kinder"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
 # A stable identity keeps macOS's folder-access and Full Disk Access permissions across rebuilds
-# (ad hoc signatures change every build). Created once in the login keychain; falls back to ad hoc.
-IDENTITY="Explorer Local Signing"
-if security find-identity -p codesigning | grep -q "\"$IDENTITY\""; then
+# (ad hoc signatures change every build). Uses the first local signing certificate found in the
+# login keychain ("Explorer Local Signing" is the one made under the app's earlier name);
+# falls back to ad hoc.
+IDENTITY=""
+for name in "Kinder Local Signing" "Explorer Local Signing"; do
+    if security find-identity -p codesigning | grep -q "\"$name\""; then IDENTITY="$name"; break; fi
+done
+if [ -n "$IDENTITY" ]; then
     codesign --force --sign "$IDENTITY" "$APP"
 else
-    echo "warning: no \"$IDENTITY\" certificate; signing ad hoc (permissions reset each build)"
+    echo "warning: no local signing certificate; signing ad hoc (permissions reset each build)"
     codesign --force --sign - "$APP"
 fi
-echo "Built $APP"
-case "${1:-}" in
-    --run)
-        pkill -x Explorer 2>/dev/null || true
-        sleep 0.5
-        open "$APP"
-        ;;
-    --install)
-        pkill -x Explorer 2>/dev/null || true
-        sleep 0.5
-        rm -rf /Applications/Explorer.app
-        cp -R "$APP" /Applications/Explorer.app
-        echo "Installed /Applications/Explorer.app"
-        open /Applications/Explorer.app
-        ;;
-esac
+
+pkill -x Kinder 2>/dev/null || true
+sleep 0.5
+rm -rf /Applications/Kinder.app
+cp -R "$APP" /Applications/Kinder.app
+echo "Installed /Applications/Kinder.app"
+open /Applications/Kinder.app

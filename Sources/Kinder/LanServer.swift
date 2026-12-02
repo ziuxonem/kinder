@@ -157,7 +157,7 @@ final class LanServer: @unchecked Sendable {
     private var sessions = Set<String>()
     var onActivity: ((String) -> Void)?
 
-    private let queue = DispatchQueue(label: "explorer.lan")
+    private let queue = DispatchQueue(label: "kinder.lan")
     private var listener: NWListener?
     private var failedLogins = 0
     /// Open connections, kept alive here until they close (only touched on `queue`).
@@ -176,7 +176,7 @@ final class LanServer: @unchecked Sendable {
             if attempt < 10 { listen(port: port, attempt: attempt + 1, ready: ready) } else { ready(nil, "No free port") }
             return
         }
-        l.service = NWListener.Service(name: "Explorer on \(Host.current().localizedName ?? "Mac")", type: "_http._tcp")
+        l.service = NWListener.Service(name: "Kinder on \(Host.current().localizedName ?? "Mac")", type: "_http._tcp")
         l.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -611,7 +611,7 @@ private final class Connection: @unchecked Sendable {
 
     private func zip(_ dir: URL, req: Request) {
         server.activity("\(req.peer) is downloading “\(dir.lastPathComponent)” as ZIP")
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("explorer-zip-\(UUID().uuidString)")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("kinder-zip-\(UUID().uuidString)")
         let out = tmp.appendingPathComponent((dir.path == "/" ? "Macintosh HD" : dir.lastPathComponent) + ".zip")
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -636,7 +636,7 @@ private final class Connection: @unchecked Sendable {
         guard segs.count >= 2, FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue,
               server.resolve(Array(segs.dropLast())) != nil else { send(400, "No such folder", close: true); return }
         let total = req.contentLength
-        let tmp = dir.appendingPathComponent(".explorer-upload-\(UUID().uuidString)")
+        let tmp = dir.appendingPathComponent(".kinder-upload-\(UUID().uuidString)")
         guard FileManager.default.createFile(atPath: tmp.path, contents: nil),
               let fh = try? FileHandle(forWritingTo: tmp) else { send(403, "Can't write here", close: true); return }
         server.activity("\(req.peer) is uploading “\(url.lastPathComponent)”")
@@ -739,10 +739,10 @@ private enum Pages {
     }
 
     static func login(next: String, wrong: Bool) -> String {
-        page("Explorer", """
+        page("Kinder", """
         <form class="login" method="post" action="/login">
-        <div style="font-size:44px">🗂️</div><h2>Explorer on \(esc(Host.current().localizedName ?? "Mac"))</h2>
-        <p style="color:var(--mute)">Enter the access key shown in Explorer under Network Sharing.</p>
+        <div style="font-size:44px">🗂️</div><h2>Kinder on \(esc(Host.current().localizedName ?? "Mac"))</h2>
+        <p style="color:var(--mute)">Enter the access key shown in Kinder under Network Sharing.</p>
         \(wrong ? "<p class=err>That key isn't right.</p>" : "")
         <input name="key" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus placeholder="access key">
         <input type="hidden" name="next" value="\(esc(next))">
@@ -752,7 +752,7 @@ private enum Pages {
 
     static func shares(_ names: [String]) -> String {
         let items = names.map { "<li><a href=\"\(href([$0]))/\"><div class=ic>📁</div><div class=nm>\(esc($0))</div></a></li>" }.joined()
-        return page("Explorer", """
+        return page("Kinder", """
         <header><div class=crumbs>Shared Folders</div><a class=btn href="/logout">Sign out</a></header>
         <main><ul>\(items)</ul></main>
         """)
@@ -811,7 +811,7 @@ private enum Pages {
         """ : "")
         </script>
         """
-        return page(segs.last ?? "Explorer", """
+        return page(segs.last ?? "Kinder", """
         <header><div class=crumbs>\(crumbs.joined(separator: "<span>›</span>"))</div>
         \(tools)<button onclick="toggleView()" title="List / grid">▦</button>
         <a class=btn href="\(base)?zip=1" title="Download this folder as a ZIP">⬇︎ ZIP</a></header>

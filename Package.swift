@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Explorer",
+    name: "Kinder",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "Explorer", path: "Sources/Explorer")
+        .executableTarget(name: "Kinder", path: "Sources/Kinder")
     ],
     swiftLanguageModes: [.v5]
 )

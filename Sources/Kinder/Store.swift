@@ -1577,7 +1577,7 @@ final class Store {
                 try SFTP.rename(src, to: dst)
                 return
             }
-            let tmp = fm.temporaryDirectory.appendingPathComponent("Explorer-\(UUID().uuidString)", isDirectory: true)
+            let tmp = fm.temporaryDirectory.appendingPathComponent("Kinder-\(UUID().uuidString)", isDirectory: true)
             try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: tmp) }
             let local = tmp.appendingPathComponent(src.lastPathComponent)

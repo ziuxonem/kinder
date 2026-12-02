@@ -230,7 +230,7 @@ struct PaneView: View {
                         Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         // macOS protects some folders (the Trash, Mail, Safari…) unless the app has Full Disk Access.
                         if pane.url.isFileURL, error.localizedCaseInsensitiveContains("permission") {
-                            Text("Explorer needs Full Disk Access to show this folder.")
+                            Text("Kinder needs Full Disk Access to show this folder.")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button("Open Privacy Settings…") { Store.openFullDiskAccessSettings() }
                                 .controlSize(.small)
@@ -475,7 +475,7 @@ private struct TabStrip: View {
                     }
                     .onDrag {
                         dragging = i
-                        return NSItemProvider(object: "explorer-tab" as NSString)
+                        return NSItemProvider(object: "kinder-tab" as NSString)
                     }
                     .onDrop(of: [.text], delegate: TabDrop(index: i, dragging: $dragging) { from, to in
                         store.moveTab(side, from: from, to: to)
