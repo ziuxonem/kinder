@@ -71,8 +71,16 @@ struct FileItem: Identifiable, Hashable {
     }
 
     static func listFolder(_ dir: URL) throws -> [FileItem] {
-        let urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])
-        return urls.compactMap(FileItem.init(url:))
+        // contentsOfDirectory doesn't follow a symlink at the end of the path ("couldn't be
+        // opened" for ~/Dropbox → ~/Library/CloudStorage/Dropbox): list the target, and keep the
+        // items under the path the user went to.
+        let isLink = (try? dir.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        guard isLink else {
+            return try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])
+                .compactMap(FileItem.init(url:))
+        }
+        let urls = try FileManager.default.contentsOfDirectory(at: dir.linkTarget, includingPropertiesForKeys: keys, options: [])
+        return urls.compactMap { FileItem(url: dir.appendingPathComponent($0.lastPathComponent)) }
     }
 }
 
@@ -259,4 +267,15 @@ struct SelectPreset: Identifiable {
         .init(title: "Larger than 1 GB", icon: "arrow.up.square.fill", pattern: "", kind: .largerThan(1_000_000_000)),
         .init(title: "Top 10 by Size", icon: "chart.bar", pattern: "", kind: .top(10)),
     ]
+}
+
+extension URL {
+    /// For a symlink: the real path it points to (via realpath, so /tmp stays /private/tmp as
+    /// FSEvents reports it). Anything else: unchanged.
+    var linkTarget: URL {
+        guard isFileURL, (try? resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true,
+              let r = realpath(path, nil) else { return self }
+        defer { free(r) }
+        return URL(fileURLWithPath: String(cString: r))
+    }
 }

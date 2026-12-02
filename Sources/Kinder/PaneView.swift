@@ -138,7 +138,7 @@ struct PaneView: View {
         .dropDestination(for: URL.self) { urls, _ in store.drop(urls, into: pane.url) }
         .overlay {
             if let error = pane.error {
-                Text(error).font(.callout).foregroundStyle(.secondary).padding(20)
+                Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(20)
             } else if pane.loaded && rows.isEmpty {
                 Text(store.search.isEmpty ? "Empty folder" : "No matches").foregroundStyle(.secondary)
             }

@@ -21,6 +21,8 @@ enum FlatListing {
     /// `showHidden`. Calls `batch` with chunks as it goes (from this thread).
     static func scan(_ dir: URL, root: URL, showHidden: Bool, limit: Int = limit,
                      cancelled: () -> Bool = { Task.isCancelled }, batch: ([FileItem]) -> Void = { _ in }) -> Result {
+        // The enumerator doesn't enter a symlinked folder (~/Dropbox): walk its target instead.
+        let dir = dir.linkTarget, root = root.linkTarget
         var out = Result()
         out.dirs.insert(dir.path)
         let keys = FileItem.keys + [.volumeIdentifierKey]
@@ -66,6 +68,7 @@ enum FlatListing {
     }
 
     static func update(changed: [String], knownDirs: Set<String>, root: URL, showHidden: Bool) -> Update {
+        let root = root.linkTarget
         var u = Update()
         let fm = FileManager.default
         for d in Set(changed) {

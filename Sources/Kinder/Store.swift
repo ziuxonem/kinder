@@ -577,7 +577,13 @@ final class Pane: Identifiable {
                 case .failure(let err):
                     self.items = []
                     self.itemsByName = [:]
-                    self.error = err.localizedDescription
+                    let code = (err as NSError).code
+                    if dir.isFileURL, code == NSFileReadNoPermissionError || code == NSFileReadUnknownError {
+                        // Protected places (cloud folders, other apps' data, removable drives) need permission.
+                        self.error = err.localizedDescription + "\n\nmacOS hasn't given Kinder access here. Allow it in System Settings › Privacy & Security › Files & Folders (or Full Disk Access), then press ⌘R."
+                    } else {
+                        self.error = err.localizedDescription
+                    }
                 }
                 self.loaded = true
                 self.loading = false

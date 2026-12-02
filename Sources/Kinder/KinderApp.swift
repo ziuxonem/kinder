@@ -332,6 +332,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for p in paths.split(separator: ":") {
                 if let i = FileItem(url: URL(fileURLWithPath: String(p))) {
                     print(i.name, "dir:", i.isDir, "symlink:", i.isSymlink, "package:", i.isPackage, "size:", i.size)
+                    if i.isDir {
+                        do { print("   lists:", try FileItem.listFolder(i.url).map { $0.url.path.replacingOccurrences(of: i.url.path, with: "…") }) }
+                        catch { print("   list error:", error.localizedDescription) }
+                        let flat = FlatListing.scan(i.url, root: i.url, showHidden: false, cancelled: { false })
+                        print("   flat:", flat.files.map { "\($0.subfolder.isEmpty ? "" : $0.subfolder + "/")\($0.name)" }.sorted())
+                    }
                 } else { print(p, "unreadable") }
             }
             fflush(stdout); exit(0)
