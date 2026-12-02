@@ -288,6 +288,7 @@ struct PaneView: View {
             if pane.url.isFileURL { Button("Share This Folder on Network…") { store.lan.add(pane.url); store.lan.showSheet = true } }
             if pane.url.isFileURL {
                 Button("Find Duplicates in This Folder…") { store.findDuplicates([pane.url], side: side) }
+                Button("Remove Empty Folders…") { store.removeEmptyFolders(in: pane.url, side: side) }
                 let otherURL = store.pane(side.other).url
                 if store.split, otherURL.isFileURL, otherURL != pane.url {
                     Button("Find Files Also in “\(other)”…") { store.findDuplicates([pane.url, otherURL], side: side) }
@@ -355,6 +356,7 @@ struct PaneView: View {
                 Button("Add to Favorites (⌃⌘T)") { store.addFavorite(item.url) }
                 if item.url.isFileURL { Button("Share on Network…") { store.lan.add(item.url); store.lan.showSheet = true } }
                 if item.url.isFileURL { Button("Find Duplicates…") { store.findDuplicates([item.url], side: side) } }
+                if item.url.isFileURL { Button("Remove Empty Folders…") { store.removeEmptyFolders(in: item.url, side: side) } }
             }
             Divider()
             Button("Copy to “\(other)” (F5)") { store.active = side; store.transfer(move: false) }

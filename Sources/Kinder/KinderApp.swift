@@ -99,6 +99,8 @@ struct KinderApp: App {
                 Divider()
                 Button("Find Duplicates in Folder…") { store.findDuplicates([store.activePane.url], side: store.active) }
                     .disabled(!store.activePane.url.isFileURL)
+                Button("Remove Empty Folders…") { store.removeEmptyFolders(in: store.activePane.url, side: store.active) }
+                    .disabled(!store.activePane.url.isFileURL)
                 Button("Find Files Also in Other Pane…") {
                     store.findDuplicates([store.activePane.url, store.pane(store.active.other).url], side: store.active)
                 }
@@ -317,6 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_EMPTY_TEST"] {
+            let root = URL(fileURLWithPath: dir)
+            for u in EmptyFolders.find(in: root) { print("empty:", u.path.dropFirst(root.path.count + 1)) }
+            fflush(stdout); exit(0)
         }
         if let dir = ProcessInfo.processInfo.environment["KINDER_CMD_TEST"] {
             // Saved commands on a scratch folder: scripts printed, then two run quietly; files listed after.
