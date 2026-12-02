@@ -149,6 +149,13 @@ struct KinderApp: App {
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Open in Terminal") { store.openTerminal(store.active) }
                     .keyboardShortcut("t", modifiers: [.command, .option])
+                Menu("Run Command") {
+                    ForEach(store.commands.commands) { cmd in
+                        Button(cmd.name) { store.runCommand(cmd, side: store.active) }
+                    }
+                    Divider()
+                    Button("Edit Commands…") { store.commands.showEditor = true }
+                }
                 Menu("Terminal App") {
                     let _ = store.defaultBrowserVersion
                     ForEach(store.terminalApps, id: \.self) { app in
@@ -307,6 +314,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
                         }
                         exit(0)
+                    }
+                }
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_CMD_TEST"] {
+            // Saved commands on a scratch folder: scripts printed, then two run quietly; files listed after.
+            let d = URL(fileURLWithPath: dir)
+            let picks = ["it's a.png", "b c.png"].map { d.appendingPathComponent($0) }
+            for c in SavedCommand.examples { print("== \(c.name) perItem=\(c.perItem)\n" + c.script(dir: d, items: picks)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                guard let store = Store.current else { exit(2) }
+                store.left.go(d.normalized)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.left.selection = Set(store.visible(.left).map(\.url))
+                    print("selected:", store.commandItems(.left).map(\.path), "pane:", store.left.url.path)
+                    store.runCommand(SavedCommand.examples[2], side: .left) // sips per file
+                    store.runCommand(SavedCommand.examples[1], side: .left) // zip
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                        print("running:", store.commands.running, "notice:", store.notice ?? "-")
+                        print("after:", ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).sorted())
+                        NSApp.appearance = NSAppearance(named: .aqua)
+                        store.commands.showEditor = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"],
+                               let sheet = NSApp.windows.first(where: { $0.isSheet && $0.isVisible }), let v = sheet.contentView,
+                               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                                v.cacheDisplay(in: v.bounds, to: rep)
+                                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                            }
+                            fflush(stdout); exit(0)
+                        }
                     }
                 }
             }

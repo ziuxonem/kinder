@@ -89,6 +89,12 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Trash on every drive.** The Trash lists files trashed from external drives too (macOS keeps them on that drive), like Finder.
 - **Move to Trash with Undo.** A banner offers Undo (⌘Z) for trashing, copies, moves, renames and new items. Empty Trash… is ⇧⌘⌫.
 
+### Commands
+- **Run your own commands on the selection.** The terminal button above each pane opens a menu: **Open in Terminal**, then your saved commands, which run on the selected items (or in the pane's folder). They're also in File → Run Command.
+- **Placeholders:** `{files}` (all selected items, full paths), `{names}` (relative to the folder), `{dir}` (the pane's folder), and `{file}`, `{name}`, `{stem}`, `{ext}`, which run the command once per item, in that item's folder. Names are quoted for the shell, so spaces and quotes are safe.
+- **Two ways to run:** quietly in the background (the panes refresh afterwards, and the output is shown if it fails), or in Terminal, to see the output or answer prompts. Commands run in a login shell, so Homebrew tools work.
+- **Edit Commands…** adds, changes and reorders them; they're remembered. Examples to start with: `du -sh {files}`, `zip -qr Archive.zip {names}`, `sips -s format jpeg {file} --out {stem}.jpg`, `git status`.
+
 ### Finding duplicates
 - **Find Duplicates.** Right-click a folder (or empty space for the folder you're in) and choose **Find Duplicates…**. Kinder looks through the folder and its subfolders. It finds:
   - **exact copies** of any file, whatever their names or dates. Files are compared by size, then by their first and last 64 KB, then by a SHA-256 of the whole file, so most files are never read in full.

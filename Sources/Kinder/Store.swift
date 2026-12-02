@@ -691,6 +691,8 @@ final class Store {
     var renameTarget: URL?
     /// Batch Rename sheet: the items, in the order shown.
     var batchRename: BatchRenameRequest?
+    /// Saved shell commands (the terminal button's menu).
+    let commands = CommandLibrary()
     var notice: String?
     var busy: String?
     /// 0...1 while a copy/move/sync runs (nil = no measurable progress), with "1.2 of 4.5 GB · 1 min left".

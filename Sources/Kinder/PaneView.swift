@@ -470,9 +470,7 @@ private struct PaneHeader: View {
                 IconButton(systemName: "folder.badge.plus", help: "New Folder (F7)") {
                     store.active = pane.side; store.newFolder(pane.side)
                 }
-                IconButton(systemName: "terminal", help: "Open in Terminal (⌥⌘T)") {
-                    store.active = pane.side; store.openTerminal(pane.side, folder: pane.url)
-                }
+                TerminalMenu(store: store, pane: pane)
                 IconButton(systemName: pane.flat ? "rectangle.stack.fill" : "rectangle.stack",
                            help: pane.flat ? "Back to This Folder Only (⌘B)" : "Show All Files in Subfolders (⌘B)") {
                     store.toggleFlat(pane.side)
