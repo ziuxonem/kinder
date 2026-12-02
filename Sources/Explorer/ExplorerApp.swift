@@ -1,0 +1,673 @@
+import SwiftUI
+import WebKit
+
+struct ExplorerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var store = Store()
+
+    var body: some Scene {
+        Window("Explorer", id: "main") {
+            ContentView(store: store)
+                .frame(minWidth: 760, minHeight: 320)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1100, height: 620)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                let _ = store.defaultBrowserVersion
+                Toggle("Use as Default File Browser", isOn: Binding(get: { store.isDefaultFileBrowser },
+                                                                   set: { _ in store.toggleDefaultFileBrowser() }))
+            }
+            CommandGroup(replacing: .newItem) {
+                Button("New Tab") { store.newTab(store.active) }
+                    .keyboardShortcut("t")
+                // ⌘W is handled by the key monitor: it closes a tab, or the window when only one is left.
+                Button("Close Tab (⌘W)") { store.closeTab(store.active) }
+                    .disabled(store.tabs(store.active).count < 2)
+                Button("Show Next Tab") { store.cycleTab(store.active, by: 1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Show Previous Tab") { store.cycleTab(store.active, by: -1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Divider()
+                Button("New Folder (F7)") { store.newFolder(store.active) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Folder with Selection") { store.newFolderWithSelection(store.active) }
+                    .keyboardShortcut("n", modifiers: [.command, .control])
+                Divider()
+                Button("Quick Look (Space)") { store.toggleQuickLook(store.active) }
+                    .keyboardShortcut("y")
+            }
+            // ⌘Z, ⌘C, ⌘V are handled by the key monitor in ContentView so they still work in text fields.
+            CommandGroup(replacing: .undoRedo) {
+                Button(store.undoLabel.map { "Undo \($0) (⌘Z)" } ?? "Undo (⌘Z)") { store.undo() }
+                    .disabled(store.undoLabel == nil)
+            }
+            CommandGroup(after: .sidebar) {
+                Button("as Thumbnails") { store.setViewMode(.thumbnails, store.active) }
+                    .keyboardShortcut("1")
+                Button("as List") { store.setViewMode(.list, store.active) }
+                    .keyboardShortcut("2")
+                Button("Bigger Thumbnails") { store.zoomThumbnails(32) }
+                    .keyboardShortcut("+")
+                Button("Smaller Thumbnails") { store.zoomThumbnails(-32) }
+                    .keyboardShortcut("-")
+                Button("Thumbnail Cache…") { store.manageThumbnailCache() }
+                Divider()
+                Toggle("Folder Tree", isOn: Binding(get: { store.showTree }, set: { store.showTree = $0 }))
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Toggle("Preview", isOn: Binding(get: { store.showPreview }, set: { store.showPreview = $0 }))
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                Divider()
+                Button(store.showHidden ? "Hide Hidden Files" : "Show Hidden Files") { store.showHidden.toggle() }
+                    .keyboardShortcut(".", modifiers: [.command, .shift])
+                Button("Reload") { store.reloadAll(rescanDU: true) }
+                    .keyboardShortcut("r")
+                Button("Filter") { store.searchFocusRequest += 1 }
+                    .keyboardShortcut("f")
+                Divider()
+            }
+            CommandMenu("Go") {
+                Button("Back") { store.goBack(store.active) }.keyboardShortcut("[")
+                Button("Forward") { store.goForward(store.active) }.keyboardShortcut("]")
+                Button("Enclosing Folder") { store.goUp(store.active) }
+                    .keyboardShortcut(.upArrow)
+                Button("Open Selection (Return)") { store.open(store.active) }
+                Divider()
+                Button("Go to Address or Folder…") { store.showGoTo() }
+                    .keyboardShortcut("l")
+                Divider()
+                Button("Home") { store.navigate(store.active, to: FileManager.default.homeDirectoryForCurrentUser) }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                Button("Downloads") {
+                    store.navigate(store.active, to: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads"))
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                Button("Trash") { store.navigate(store.active, to: Store.trashURL) }
+                Button("Applications") { store.navigate(store.active, to: URL(fileURLWithPath: "/Applications")) }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                Divider()
+                Button("Switch Pane (Tab)") { store.active = store.active.other; store.focusRequest += 1 }
+                    .disabled(!store.split)
+            }
+            CommandMenu("Panes") {
+                Toggle("Split View", isOn: Binding(get: { store.split }, set: { _ in store.toggleSplit() }))
+                    .keyboardShortcut("\\")
+                Divider()
+                Button("Copy to Other Pane (F5)") { store.transfer(move: false) }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Move to Other Pane (F6)") { store.transfer(move: true) }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Sync Folders…") { store.openSync() }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Divider()
+                Toggle("Sync Browsing", isOn: Binding(get: { store.syncBrowsing }, set: { store.syncBrowsing = $0 }))
+                    .keyboardShortcut("b", modifiers: [.command, .shift])
+                Toggle("Compare", isOn: Binding(get: { store.compare }, set: { store.compare = $0 }))
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                Divider()
+                Button("Show Same Folder in Other Pane") { store.mirrorActive() }
+                    .keyboardShortcut("=", modifiers: [.command, .shift])
+                Toggle("Disk Usage", isOn: Binding(get: { store.activePane.duMode },
+                                                   set: { _ in store.toggleDiskUsage(store.active) }))
+                    .keyboardShortcut("u", modifiers: [.command, .shift])
+                Button(store.duApparent ? "Show Size on Disk" : "Show Apparent Size") { store.duApparent.toggle() }
+                Divider()
+                Button("Select by Pattern…") { store.showRegexSelect() }
+                    .keyboardShortcut("s")
+                Button("Invert Selection") { store.invertSelection(store.active) }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                Divider()
+                Button("Add to Favorites") { store.addSelectionToFavorites(store.active) }
+                    .keyboardShortcut("t", modifiers: [.command, .control])
+                Button("Add SFTP Server…") { store.addServer() }
+                    .keyboardShortcut("k")
+                Divider()
+                Button("Split Evenly") { UserDefaults.standard.set(0.5, forKey: "paneRatio") }
+                    .disabled(!store.split)
+                Button("Swap Panes") { store.swapPanes() }
+                    .disabled(!store.split)
+                    .keyboardShortcut("u")
+                Divider()
+                Button("Rename… (F2)") { store.beginRename(store.active) }
+                Button("Move to Trash (⌫)") { store.trashSelection(store.active) }
+                Button("Copy Path") { store.copyPath(store.active) }
+                    .keyboardShortcut("c", modifiers: [.command, .option])
+                Button("Show in Finder") { store.revealInFinder(store.active) }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Open in Terminal") { store.openTerminal(store.active) }
+                    .keyboardShortcut("t", modifiers: [.command, .option])
+                Menu("Terminal App") {
+                    let _ = store.defaultBrowserVersion
+                    ForEach(store.terminalApps, id: \.self) { app in
+                        Toggle(Store.appName(app), isOn: Binding(get: { store.terminalApp == app },
+                                                                 set: { _ in store.setTerminalApp(app) }))
+                    }
+                }
+                Divider()
+                Button("Empty Trash…") { store.emptyTrash() }
+                    .keyboardShortcut(.delete, modifiers: [.command, .shift])
+            }
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        HangRecorder.start()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if ProcessInfo.processInfo.environment["EXPLORER_RESIZE_TEST"] != nil { ResizeTest.run() }
+        if let path = ProcessInfo.processInfo.environment["EXPLORER_KEY_TEST"] { KeyTest.run(deleting: path) }
+        if ProcessInfo.processInfo.environment["EXPLORER_DU_TEST"] != nil { DUTest.run() }
+        if ProcessInfo.processInfo.environment["EXPLORER_GRID_TEST"] != nil { GridTest.run() }
+        if let dir = ProcessInfo.processInfo.environment["EXPLORER_PREVIEW_TEST"] { PreviewTest.run(dir) }
+        if ProcessInfo.processInfo.environment["EXPLORER_CLICK_TEST"] != nil { ClickTest.run() }
+        if ProcessInfo.processInfo.environment["EXPLORER_HANG_TEST"] != nil {
+            // Developer check: freeze the main thread for 5 s, then report whether a sample was saved.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                Thread.sleep(forTimeInterval: 5)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Explorer")
+                    let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+                    print("hang samples:", files.filter { $0.hasPrefix("hang-") }.count)
+                    fflush(stdout); exit(0)
+                }
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["EXPLORER_TREE_TEST"] { TreeTest.run(dir) }
+        if let spec = ProcessInfo.processInfo.environment["EXPLORER_SYNC_TEST"] { SyncTest.run(spec) }
+        if ProcessInfo.processInfo.environment["EXPLORER_TABS_TEST"] != nil { TabsTest.run() }
+        if let dir = ProcessInfo.processInfo.environment["EXPLORER_TREEWATCH_TEST"] { TreeWatchTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["EXPLORER_CURSOR_TEST"] { CursorTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["EXPLORER_LAN_TEST"] {
+            // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
+            let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))
+            s.onActivity = { print("activity:", $0); fflush(stdout) }
+            s.start(port: 8799) { port, err in print("LAN port:", port.map(String.init) ?? "-", err ?? ""); fflush(stdout) }
+            LanTest.keep = s
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Folders and files sent by other apps (default file browser, `open -a Explorer …`).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let store = Store.current { store.reveal(urls) } else { Store.pendingOpen += urls }
+    }
+}
+
+/// Developer check: EXPLORER_RESIZE_TEST=1 resizes the window 120 times and prints the time per step.
+enum ResizeTest {
+    @MainActor static func run() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            let start = w.frame
+            var times: [Double] = []
+            for i in 0..<(Int(ProcessInfo.processInfo.environment["EXPLORER_RESIZE_TEST"] ?? "") ?? 120) {
+                var f = start
+                f.size.width = start.width - 300 + CGFloat(i % 60) * 10
+                let t = Date()
+                w.setFrame(f, display: true)
+                w.contentView?.layoutSubtreeIfNeeded()
+                w.displayIfNeeded()
+                CATransaction.flush()
+                times.append(Date().timeIntervalSince(t) * 1000)
+            }
+            w.setFrame(start, display: true)
+            w.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            for t in tables(w.contentView!) {
+                guard let clip = t.enclosingScrollView?.contentView else { continue }
+                let cols = t.tableColumns.filter { !$0.isHidden }
+                let used = cols.reduce(0) { $0 + $1.width } + t.intercellSpacing.width * CGFloat(cols.count)
+                print(String(format: "table x=%.0f: columns %.0f / pane %.0f, scrolled sideways %.0f, name %.0f",
+                             t.convert(NSPoint.zero, to: nil).x, used, clip.bounds.width, clip.bounds.origin.x, cols.first?.width ?? 0))
+            }
+            func webs(_ v: NSView) -> [WKWebView] { (v as? WKWebView).map { [$0] } ?? v.subviews.flatMap(webs) }
+            RunLoop.main.run(until: Date().addingTimeInterval(4))
+            for wv in webs(w.contentView!) {
+                print("web page: url=\(wv.url?.absoluteString ?? "-") title=\(wv.title ?? "-") loading=\(wv.isLoading)")
+            }
+                        let sorted = times.sorted()
+            print(String(format: "resize ms: median %.1f  p90 %.1f  max %.1f  total %.0f",
+                         sorted[sorted.count / 2], sorted[sorted.count * 9 / 10], sorted.last!, times.reduce(0, +)))
+            fflush(stdout)
+            exit(0)
+        }
+    }
+}
+
+/// Developer check: EXPLORER_KEY_TEST=/folder (containing "sub/" and "victim.txt"): presses → and ← on
+/// "sub" and ⌫ on "victim.txt", and reports what happened.
+enum KeyTest {
+    @MainActor static func run(deleting folder: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            store.active = .left
+            store.focusRequest += 1
+            @MainActor func press(_ code: UInt16, then: @escaping @MainActor () -> Void) {
+                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: w.windowNumber, context: nil, characters: " ",
+                                         charactersIgnoringModifiers: " ", isARepeat: false, keyCode: code)!
+                NSApp.postEvent(e, atStart: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { MainActor.assumeIsolated(then) }
+            }
+            @MainActor func select(_ name: String) {
+                if let row = store.visible(.left).first(where: { $0.name == name }) { store.left.selection = [row.url] }
+            }
+            select("sub")
+            press(124) {
+                let sub = store.visible(.left).first { $0.name == "sub" }!.url
+                print("→ expanded sub:", store.left.isExpanded(sub), "rows:", store.visible(.left).map(\.name))
+                press(123) {
+                    print("← collapsed sub:", !store.left.isExpanded(sub))
+                    select("victim.txt")
+                    press(51) {
+                        print("⌫ trashed victim.txt:", !FileManager.default.fileExists(atPath: folder + "/victim.txt"),
+                              "banner:", store.banner ?? "-")
+                        fflush(stdout)
+                        exit(0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_DU_TEST=1 with the left pane on a folder containing "sub/a/b/" in Disk Usage
+/// mode: writes 3 MB deep inside and reports whether "sub" updates by itself, without flicker.
+enum DUTest {
+    @MainActor static func run() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard let store = Store.current else { exit(2) }
+            let p = store.left
+            guard let sub = p.items.first(where: { $0.name == "sub" }) else { print("no sub"); exit(2) }
+            let before = p.duSizes[sub.url]?.apparent
+            print("sub before:", before.map(String.init) ?? "nil")
+            let file = sub.url.appendingPathComponent("a/b/big.bin")
+            FileManager.default.createFile(atPath: file.path, contents: Data(count: 3_000_000))
+            var lostSize = false
+            var changedAfter: Double?
+            let start = Date()
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { t in
+                MainActor.assumeIsolated {
+                    let now = p.duSizes[sub.url]?.apparent
+                    if now == nil { lostSize = true }
+                    if changedAfter == nil, let now, now != before { changedAfter = Date().timeIntervalSince(start) }
+                    if Date().timeIntervalSince(start) > 6 {
+                        t.invalidate()
+                        print("sub after:", now.map(String.init) ?? "nil",
+                              "updated after:", changedAfter.map { String(format: "%.1fs", $0) } ?? "never",
+                              "size ever missing:", lostSize)
+                        fflush(stdout)
+                        exit(0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_GRID_TEST=1 with the left pane in thumbnail view and the folder tree shown:
+/// presses →, →, ↓ and reports the selection, the grid's columns and the tree's state.
+enum GridTest {
+    @MainActor static func run() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            let p = store.left
+            store.active = .left
+            let rows = store.visible(.left)
+            p.selection = rows.first.map { [$0.url] } ?? []
+            @MainActor func press(_ codes: [UInt16], then: @escaping @MainActor () -> Void) {
+                guard let code = codes.first else { then(); return }
+                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: w.windowNumber, context: nil, characters: " ",
+                                         charactersIgnoringModifiers: " ", isARepeat: false, keyCode: code)!
+                NSApp.postEvent(e, atStart: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { MainActor.assumeIsolated { press(Array(codes.dropFirst()), then: then) } }
+            }
+            press([124, 124, 125]) {
+                let idx = rows.firstIndex { p.selection.contains($0.url) } ?? -1
+                print("view:", p.viewMode.rawValue, "columns:", p.gridColumns, "selected index:", idx,
+                      "expected:", min(rows.count - 1, 2 + p.gridColumns))
+                print("tree highlighted current folder:", store.tree.highlighted == p.url.normalized,
+                      "expanded levels:", store.tree.expanded.count)
+                fflush(stdout)
+                exit(0)
+            }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_PREVIEW_TEST=/folder: reports how each file would be previewed, times the
+/// photo decode, then shows the preview panel for a photo and steps to the next one.
+enum PreviewTest {
+    @MainActor static func run(_ dir: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard let store = Store.current else { exit(2) }
+            let urls = ((try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)) ?? [])
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for u in urls {
+                let k = PreviewLoader.kind(u)
+                var extra = ""
+                switch k {
+                case .text, .markdown:
+                    let t = PreviewLoader.text(u)
+                    extra = "chars=\(t.text.count) truncated=\(t.truncated)"
+                    if k == .markdown {
+                        let a = PreviewLoader.markdown(t.text)
+                        let first = a.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                        extra += " firstLine=\"\(a.string.split(separator: "\n").first ?? "")\" font=\(Int(first?.pointSize ?? 0))pt lines=\(a.string.split(separator: "\n").count)"
+                    }
+                case .image:
+                    let t = Date()
+                    let img = PreviewLoader.image(u, px: 1600)
+                    extra = String(format: "decoded %dx%d in %.0f ms; ", Int(img?.size.width ?? 0), Int(img?.size.height ?? 0), Date().timeIntervalSince(t) * 1000) + PreviewLoader.imageInfo(u)
+                default: break
+                }
+                print(u.lastPathComponent, "→", k, extra)
+            }
+            store.showPreview = true
+            store.active = .left
+            let rows = store.visible(.left)
+            if let firstImage = rows.first(where: { PreviewLoader.kind($0.url) == .image }) {
+                store.left.selection = [firstImage.url]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    MainActor.assumeIsolated { store.moveSelection(.left, by: 1) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        print("preview shown, stepped to:", store.left.selection.first?.lastPathComponent ?? "-", "— still running")
+                        fflush(stdout)
+                        exit(0)
+                    }
+                }
+            } else { exit(0) }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_CLICK_TEST=1 clicks items in the left pane with real mouse events and
+/// reports how long until each shows as selected.
+enum ClickTest {
+    @MainActor static func run() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            let p = store.left
+            let rows = store.visible(.left)
+            // Click targets in window coordinates.
+            var points: [(CGPoint, URL)] = []
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            if p.viewMode == .list, let t = tables(w.contentView!).min(by: { $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x }) {
+                for r in [2, 5, 3, 8, 6, 9, 4, 7] where r < t.numberOfRows && r < rows.count {
+                    let rect = t.rect(ofRow: r)
+                    points.append((t.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), rows[r].url))
+                }
+            } else {
+                // Grid: first row of cells, estimated from the layout constants.
+                let originX: CGFloat = 171 + 8, top = w.contentView!.bounds.height - 33 - 8
+                let cell = CGFloat(store.thumbSize) + 16
+                for c in [1, 0, 2, 1, 0, 2] where c < rows.count {
+                    points.append((CGPoint(x: originX + CGFloat(c) * (cell + 8) + cell / 2, y: top - cell / 2), rows[c].url))
+                }
+            }
+            var results: [Double] = []
+            @MainActor func click(_ i: Int) {
+                if i == points.count, ProcessInfo.processInfo.environment["EXPLORER_DOUBLE"] != nil {
+                    // Double-click the first row (a folder) the way the mouse does: two presses, clickCount 1 then 2.
+                    let (pt, _) = points[0]
+                    let before = p.url
+                    for n in [1, 2] {
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            NSApp.postEvent(NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!, atStart: false)
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        print("double-click opened folder:", p.url != before, "now in:", p.url.lastPathComponent)
+                        fflush(stdout); exit(0)
+                    }
+                    return
+                }
+                guard i < points.count else {
+                    if ProcessInfo.processInfo.environment["EXPLORER_DOUBLE"] != nil { click(points.count); return }
+                    let s = results.sorted()
+                    print(p.viewMode.rawValue, "click → selected ms:", results.map { String(format: "%.0f", $0) }.joined(separator: " "),
+                          "median:", s.isEmpty ? "-" : String(format: "%.0f", s[s.count / 2]))
+                    fflush(stdout); exit(0)
+                }
+                var (pt, url) = points[i]
+                // The row's file right now (Disk Usage can re-sort the list).
+                if p.viewMode == .list, let t = tables(w.contentView!).min(by: { $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x }) {
+                    let r = t.row(at: t.convert(pt, from: nil))
+                    let now = store.visible(.left)
+                    if now.indices.contains(r) { url = now[r].url }
+                }
+                let start = Date()
+                // Press, and release only 300 ms later (like a real click held a moment).
+                let hold = ProcessInfo.processInfo.environment["EXPLORER_CLICK_HOLD"] != nil
+                for type in hold ? [NSEvent.EventType.leftMouseDown] : [.leftMouseDown, .leftMouseUp] {
+                    NSApp.postEvent(NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                }
+                if hold {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: pt, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                    }
+                }
+                var polls = 0
+                @MainActor func poll() {
+                    polls += 1
+                    if Date().timeIntervalSince(start) > 0.28 && Date().timeIntervalSince(start) < 0.3 { print("polls during the held press:", polls) }
+                    // List: the row's highlight (what you see) rather than the app's selection.
+                    var highlighted = p.selection == [url]
+                    if p.viewMode == .list, let t = tables(w.contentView!).min(by: { $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x }) {
+                        highlighted = t.selectedRowIndexes == [t.row(at: t.convert(pt, from: nil))]
+                    }
+                    if highlighted {
+                        // Include the redraw that shows it.
+                        w.displayIfNeeded()
+                        results.append(Date().timeIntervalSince(start) * 1000)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { MainActor.assumeIsolated { click(i + 1) } }
+                    } else if Date().timeIntervalSince(start) > 2 {
+                        let t = tables(w.contentView!).first
+                        print("missed: point", pt, "table rows selected:", Array(t?.selectedRowIndexes ?? []),
+                              "store selection:", p.selection.map(\.lastPathComponent), "wanted:", url.lastPathComponent,
+                              "hit view:", w.contentView?.hitTest(pt).map { String(describing: type(of: $0)) } ?? "nil")
+                        results.append(9999)
+                        click(i + 1)
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.002) { MainActor.assumeIsolated { poll() } }
+                    }
+                }
+                poll()
+            }
+            click(0)
+        }
+    }
+}
+
+/// Developer check: EXPLORER_TREE_TEST=/folder/victim: with the left pane inside "victim", focuses the
+/// tree on it, presses ⌦, then ⌘Z, then tries ⌦ on the home folder.
+enum TreeTest {
+    @MainActor static func run(_ path: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            let victim = URL(fileURLWithPath: path).normalized
+            @MainActor func press(_ code: UInt16, _ mods: NSEvent.ModifierFlags = [], then: @escaping @MainActor () -> Void) {
+                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: w.windowNumber,
+                                         context: nil, characters: mods.contains(.command) ? "z" : " ", charactersIgnoringModifiers: mods.contains(.command) ? "z" : " ",
+                                         isARepeat: false, keyCode: code)!
+                NSApp.postEvent(e, atStart: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { MainActor.assumeIsolated(then) }
+            }
+            print("pane before:", store.left.url.path.replacingOccurrences(of: victim.parentFolder.path, with: "…"))
+            store.tree.highlighted = victim
+            store.treeFocused = true
+            press(117) {
+                print("⌦ in tree: folder gone:", !FileManager.default.fileExists(atPath: victim.path),
+                      "pane moved to:", store.left.url.path.replacingOccurrences(of: victim.parentFolder.path, with: "…"),
+                      "banner:", store.banner ?? "-")
+                store.treeFocused = false
+                press(6, .command) {
+                    print("⌘Z: folder back:", FileManager.default.fileExists(atPath: victim.path))
+                    let home = FileManager.default.homeDirectoryForCurrentUser.normalized
+                    store.tree.highlighted = home
+                    store.treeFocused = true
+                    press(117) {
+                        print("⌦ on home folder: still there:", FileManager.default.fileExists(atPath: home.path), "notice:", store.notice ?? "-")
+                        fflush(stdout); exit(0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_SYNC_TEST="/local/dir|sftp://user@host:port/dir|direction|delete" plans a
+/// sync between the two folders, prints the plan, runs it, then prints the plan again (should be empty).
+enum SyncTest {
+    static func run(_ spec: String) {
+        let parts = spec.split(separator: "|").map(String.init)
+        let left = URL(fileURLWithPath: parts[0]), right = URL(string: parts[1])!
+        let dir = SyncDirection(rawValue: parts.count > 2 ? parts[2] : "leftToRight") ?? .leftToRight
+        let del = parts.count > 3 && parts[3] == "delete"
+        Task.detached {
+            do {
+                let plan = try SyncItem.plan(left: left, right: right, direction: dir, deleteExtras: del, includeHidden: false, isCancelled: { false })
+                for i in plan { print("plan:", i.label, i.rel, i.isDir ? "(dir)" : "", i.size) }
+                for i in plan where i.op != .conflict { try i.run(left: left, right: right) }
+                let again = try SyncItem.plan(left: left, right: right, direction: dir, deleteExtras: del, includeHidden: false, isCancelled: { false })
+                print("after: \(again.count) left to do", again.map { "\($0.label) \($0.rel)" })
+            } catch { print("error:", error.localizedDescription) }
+            fflush(stdout); exit(0)
+        }
+    }
+}
+
+/// Developer check: EXPLORER_TABS_TEST=1 opens tabs, switches with ⌃Tab, closes with ⌘W, and prints the state.
+enum TabsTest {
+    @MainActor static func run() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+            w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+            @MainActor func state(_ label: String) {
+                print(label, store.tabs(.left).map { $0.tabTitle }, "selected:", store.selectedTab(.left), "pane:", store.left.tabTitle)
+            }
+            @MainActor func key(_ code: UInt16, _ mods: NSEvent.ModifierFlags, _ ch: String) {
+                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: w.windowNumber,
+                                         context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: code)!
+                NSApp.postEvent(e, atStart: false)
+            }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            state("start:")
+            store.newTab(.left, url: URL(fileURLWithPath: "/usr"))
+            store.newTab(.left, url: URL(fileURLWithPath: "/System"))
+            state("after 2 new tabs:")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let out = ProcessInfo.processInfo.environment["EXPLORER_SNAPSHOT"], let v = w.contentView,
+                   let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                print("WINDOW", w.windowNumber); fflush(stdout)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    key(48, .control, "\t")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        state("after ⌃Tab:")
+                        key(13, .command, "w")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            state("after ⌘W:")
+                            print("saved:", UserDefaults.standard.stringArray(forKey: "tabs-left") ?? [], UserDefaults.standard.integer(forKey: "tabIndex-left"))
+                            store.moveTab(.left, from: 1, to: 0)
+                            state("after move 1→0:")
+                            store.closeOtherTabs(.left, keep: store.selectedTab(.left))
+                            store.navigate(.left, to: home)
+                            state("after close others:")
+                            print("window still open:", w.isVisible)
+                            fflush(stdout); exit(0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Developer check: EXPLORER_TREEWATCH_TEST=/tmp/dir changes folders on disk and prints what the tree shows.
+enum TreeWatchTest {
+    @MainActor static func run(_ path: String) {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: path).normalized
+        try? fm.removeItem(at: root)
+        for d in ["a/x", "b", "c"] { try? fm.createDirectory(at: root.appendingPathComponent(d), withIntermediateDirectories: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current else { exit(2) }
+            let tree = store.tree
+            let a = root.appendingPathComponent("a").normalized
+            tree.reveal(a.appendingPathComponent("x"), roots: FolderTreeView.roots(store))
+            @MainActor func show(_ label: String) {
+                let top = (tree.children[a.parentFolder] ?? []).map(\.name)
+                let inA = tree.children[a].map { $0.map(\.name).description } ?? "nil"
+                print(label, "root:", top, "a:", inA, "a expanded:", tree.isExpanded(a))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                show("start:")
+                try? fm.removeItem(at: root.appendingPathComponent("b"))
+                try? fm.createDirectory(at: root.appendingPathComponent("new"), withIntermediateDirectories: true)
+                try? fm.moveItem(at: root.appendingPathComponent("c"), to: root.appendingPathComponent("c2"))
+                try? fm.createDirectory(at: a.appendingPathComponent("y"), withIntermediateDirectories: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    show("after rm b, mkdir new, mv c→c2, mkdir a/y:")
+                    try? fm.removeItem(at: a)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        show("after rm -r a (expanded):")
+                        try? fm.removeItem(at: root)
+                        fflush(stdout); exit(0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// EXPLORER_CURSOR_TEST=<folder with a…f>: Shift+Arrow cursor tracking (list and grid), new file.
+enum CursorTest {
+    @MainActor static func run(_ path: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            guard let store = Store.current else { exit(2) }
+            let p = store.left
+            store.active = .left
+            p.go(URL(fileURLWithPath: path).normalized)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let rows = store.visible(.left).map(\.url)
+                @MainActor func st(_ s: String) { print(s, p.selection.map(\.lastPathComponent).sorted(), "cursor:", p.cursor?.lastPathComponent ?? "-"); fflush(stdout) }
+                p.selection = [rows[2]]; st("click c:")
+                p.selection.insert(rows[3]); st("list ⇧↓:")
+                p.selection.insert(rows[4]); st("list ⇧↓:")
+                p.selection.remove(rows[4]); st("list ⇧↑:")
+                p.selection = Set(rows[2...5]); st("⇧-click f:")
+                p.selection = [rows[2]]
+                p.selection = Set(rows[0...2]); st("⇧-click a (from c):")
+                p.selection = [rows[2]]
+                p.extendSelection(by: 1, in: rows); st("grid ⇧→:")
+                p.extendSelection(by: 2, in: rows); st("grid ⇧↓(2 cols):")
+                p.extendSelection(by: -4, in: rows); st("grid ⇧↑↑:")
+                store.newFile(.left, ext: "md")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    st("new md:")
+                    if let out = ProcessInfo.processInfo.environment["EXPLORER_SNAPSHOT"], let w = NSApp.windows.first(where: { $0.isVisible }),
+                       let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    }
+                    exit(0)
+                }
+            }
+        }
+    }
+}
+
+enum LanTest { nonisolated(unsafe) static var keep: LanServer? }
