@@ -265,36 +265,95 @@ enum SFTP {
 
 // MARK: - Keychain
 
+/// All of Kinder's secrets (SFTP passwords, the network sharing key) in one Keychain item,
+/// "Kinder passwords", read once per launch. Kinder isn't signed by a registered Apple developer,
+/// so macOS ties "Always Allow" to the exact build: one item means one prompt after an update
+/// instead of one per password. Passwords that older versions saved as separate items
+/// ("explorer.sftp") move into it the first time they're needed.
 enum Keychain {
-    // Kept from the app's earlier name (Explorer) so saved passwords stay readable.
-    private static let service = "explorer.sftp"
+    private static let env = ProcessInfo.processInfo.environment
+    /// The test hook uses its own items (KINDER_KEYCHAIN_SERVICE / _LEGACY), never the real ones.
+    private static let service = env["KINDER_KEYCHAIN_SERVICE"] ?? "kinder.secrets"
+    private static let legacyService = env["KINDER_KEYCHAIN_LEGACY"] ?? "explorer.sftp"
+    private static let itemAccount = "all"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: String]?
 
-    static func password(account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+    static func password(account name: String) -> String? {
+        lock.withLock {
+            guard var all = loadLocked() else { return nil }
+            if let v = all[name] { return v }
+            guard let old = readData(service: legacyService, account: name).flatMap({ String(data: $0, encoding: .utf8) }),
+                  !old.isEmpty else { return nil }
+            all[name] = old
+            saveLocked(all)
+            return old
+        }
     }
 
-    static func setPassword(_ password: String, account: String) {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(base as CFDictionary)
-        guard !password.isEmpty else { return }
-        var add = base
-        add[kSecValueData as String] = Data(password.utf8)
-        add[kSecAttrLabel as String] = "Kinder SFTP (\(account))"
-        SecItemAdd(add as CFDictionary, nil)
+    /// An empty password removes it.
+    static func setPassword(_ password: String, account name: String) {
+        lock.withLock {
+            // If the item exists but can't be read (access denied), don't overwrite it.
+            guard var all = loadLocked() else { return }
+            if password.isEmpty { all.removeValue(forKey: name) } else { all[name] = password }
+            saveLocked(all)
+            // Drop an older separate copy, so a removed password can't come back from it.
+            SecItemDelete(baseQuery(service: legacyService, account: name) as CFDictionary)
+        }
+    }
+
+    /// Forgets the in-memory copy (tests).
+    static func clearCache() { lock.withLock { cache = nil } }
+
+    /// nil when the item exists but couldn't be read (denied or locked).
+    private static func loadLocked() -> [String: String]? {
+        if let cache { return cache }
+        var item: CFTypeRef?
+        var q = baseQuery(service: service, account: itemAccount)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        let dict: [String: String]
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data, let d = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+            dict = d
+        case errSecItemNotFound:
+            dict = [:]
+        default:
+            return nil
+        }
+        cache = dict
+        return dict
+    }
+
+    private static func saveLocked(_ all: [String: String]) {
+        guard let data = try? JSONEncoder().encode(all) else { return }
+        cache = all
+        let q = baseQuery(service: service, account: itemAccount)
+        let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = q
+            add[kSecValueData as String] = data
+            add[kSecAttrLabel as String] = "Kinder passwords"
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    private static func readData(service: String, account: String) -> Data? {
+        var q = baseQuery(service: service, account: account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    private static func baseQuery(service: String, account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
     }
 }
 

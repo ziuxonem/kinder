@@ -192,6 +192,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if ProcessInfo.processInfo.environment["KINDER_KEYCHAIN_TEST"] != nil {
+            // Needs KINDER_KEYCHAIN_SERVICE and KINDER_KEYCHAIN_LEGACY set to test-only item names,
+            // and a legacy item "old-host" made with `security add-generic-password -A`.
+            let a = Keychain.password(account: "old-host")
+            Keychain.setPassword("s3cret", account: "new-host")
+            Keychain.clearCache()
+            let b = Keychain.password(account: "old-host"), c = Keychain.password(account: "new-host")
+            Keychain.setPassword("", account: "old-host")
+            Keychain.clearCache()
+            let d = Keychain.password(account: "old-host")
+            print("migrated:", a ?? "nil", "| after reload:", b ?? "nil", c ?? "nil", "| removed stays removed:", d == nil)
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["KINDER_TRASH_TEST"] != nil {
             // Opens the Trash and counts its items per drive (names aren't printed).
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

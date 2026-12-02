@@ -111,7 +111,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 
 ### SFTP servers
 - **Add SFTP Server…** (⌘K): use a host name or an `~/.ssh/config` alias.
-- **Login.** Passwords are stored in the login Keychain. Leave the password empty to log in with your SSH key. New host keys are remembered in `~/.ssh/known_hosts`.
+- **Login.** Passwords are stored in the login Keychain, all in one item ("Kinder passwords"), so after an update macOS asks once for access rather than once per server. Click **Always Allow**. Leave the password empty to log in with your SSH key. New host keys are remembered in `~/.ssh/known_hosts`.
 - **Browse and transfer.** Browse remote folders like local ones. Copy, move, rename, delete, upload, download and create folders or files. Connect a server in either pane.
 - **Fast.** It uses the system `sftp` with a shared SSH connection, so you log in only once per host.
 

@@ -22,18 +22,26 @@ final class LanSharing {
     var allowUploads = UserDefaults.standard.bool(forKey: "lanUploads") {
         didSet { UserDefaults.standard.set(allowUploads, forKey: "lanUploads"); pushConfig() }
     }
-    private(set) var key: String
+    /// The access key, read from the Keychain only when sharing needs it (turning it on, the
+    /// sheet), so launching Kinder doesn't touch the Keychain.
+    var key: String {
+        _ = keyVersion
+        if let k = storedKey { return k }
+        let k: String
+        if let saved = Keychain.password(account: Self.keyAccount), !saved.isEmpty { k = saved } else {
+            k = Self.makeKey()
+            Keychain.setPassword(k, account: Self.keyAccount)
+        }
+        storedKey = k
+        return k
+    }
+    @ObservationIgnored private var storedKey: String?
+    /// Bumped by newKey() so views showing the key update.
+    private var keyVersion = 0
 
     @ObservationIgnored private var server: LanServer?
     private static let keyAccount = "lan-share-key"
     static let preferredPort: UInt16 = 8765
-
-    init() {
-        if let k = Keychain.password(account: Self.keyAccount), !k.isEmpty { key = k } else {
-            key = Self.makeKey()
-            Keychain.setPassword(key, account: Self.keyAccount)
-        }
-    }
 
     /// 10 characters without look-alikes (0/O, 1/l/I): about 50 bits.
     private static func makeKey() -> String {
@@ -43,8 +51,10 @@ final class LanSharing {
     }
 
     func newKey() {
-        key = Self.makeKey()
-        Keychain.setPassword(key, account: Self.keyAccount)
+        let k = Self.makeKey()
+        Keychain.setPassword(k, account: Self.keyAccount)
+        storedKey = k
+        keyVersion += 1
         pushConfig() // signs out every device
     }
 
