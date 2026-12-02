@@ -136,8 +136,16 @@ enum Thumbnails {
     private static let memory: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 800
+        c.totalCostLimit = 160 << 20 // decoded bytes: 800 big thumbnails would be gigabytes
         return c
     }()
+
+    /// What a decoded image costs in memory (4 bytes per pixel).
+    static func cost(_ img: NSImage) -> Int {
+        let rep = img.representations.first
+        let w = rep?.pixelsWide ?? Int(img.size.width), h = rep?.pixelsHigh ?? Int(img.size.height)
+        return max(1, w * h * 4)
+    }
 
     /// Pixel sizes we generate: a cell size reuses the nearest one up, so zooming stays cached.
     static func bucket(forPoints points: CGFloat, scale: CGFloat) -> Int {
@@ -162,7 +170,7 @@ enum Thumbnails {
         if let hit = memory.object(forKey: key as NSString) { return hit }
         if let data = await Task.detached(priority: .userInitiated, operation: { ThumbDB.shared.get(key) }).value,
            let img = NSImage(data: data) {
-            memory.setObject(img, forKey: key as NSString)
+            memory.setObject(img, forKey: key as NSString, cost: cost(img))
             return img
         }
         await ThumbGate.shared.enter()
@@ -171,7 +179,7 @@ enum Thumbnails {
         await ThumbGate.shared.leave()
         guard let cg else { return nil }
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        memory.setObject(img, forKey: key as NSString)
+        memory.setObject(img, forKey: key as NSString, cost: cost(img))
         let path = item.url.path
         Task.detached(priority: .utility) {
             if let data = encode(cg) { ThumbDB.shared.put(key, path: path, data: data) }

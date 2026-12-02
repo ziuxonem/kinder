@@ -61,6 +61,7 @@ enum PreviewLoader {
     private static let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 12
+        c.totalCostLimit = 400 << 20 // full-size photos can be 200 MB each when decoded
         return c
     }()
 
@@ -87,7 +88,7 @@ enum PreviewLoader {
         }
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        cache.setObject(img, forKey: key)
+        cache.setObject(img, forKey: key, cost: cg.width * cg.height * 4)
         return img
     }
 

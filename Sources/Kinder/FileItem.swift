@@ -140,7 +140,19 @@ enum Format {
 /// File icons, cached by path (NSWorkspace lookups are slow for big folders).
 @MainActor
 enum IconCache {
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 3000
+        return c
+    }()
+
+    /// Kinds of files that can have an icon of their own (apps, documents with a custom icon are
+    /// rare and not worth one cache entry per file): everything else shares its type's icon.
+    private static func ownIcon(_ url: URL, isDir: Bool) -> Bool {
+        if isDir { return true }
+        let ext = url.pathExtension.lowercased()
+        return ext.isEmpty || ["app", "icns", "webloc", "alias", "fileloc", "inetloc"].contains(ext)
+    }
 
     /// Icons of protected places come from the system's artwork: asking for the real icon reads
     /// inside the folder, and for Desktop/Documents/Downloads or a removable drive that makes macOS
@@ -163,13 +175,18 @@ enum IconCache {
     /// `generic`: a plain folder icon without looking at the folder (favorites, tree rows), so
     /// showing them never touches a protected folder.
     static func icon(_ url: URL, isDir: Bool = true, generic: Bool = false) -> NSImage {
-        let key = ((url.isRemote ? url.absoluteString : url.path) + (generic ? "|g" : "")) as NSString
+        // Plain files share one icon per extension: a big folder made thousands of copies.
+        let byType = url.isFileURL && !generic && !ownIcon(url, isDir: isDir)
+        let key = (byType ? "ext|" + url.pathExtension.lowercased()
+                          : (url.isRemote ? url.absoluteString : url.path) + (generic ? "|g" : "")) as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let img: NSImage
         if url.isFileURL, let s = special(url.path) {
             img = s
         } else if url.isFileURL && generic {
             img = NSWorkspace.shared.icon(for: .folder)
+        } else if byType {
+            img = NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? .data)
         } else if url.isRemote {
             let type = isDir ? UTType.folder : (UTType(filenameExtension: url.pathExtension) ?? .data)
             img = NSWorkspace.shared.icon(for: type)
