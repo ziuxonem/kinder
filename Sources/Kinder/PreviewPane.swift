@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // MARK: - Loading
 
 enum PreviewKind: Equatable {
-    case image, markdown, text, quickLook, videoFrames
+    case image, markdown, text, quickLook, videoFrames, video
 }
 
 enum PreviewLoader {
@@ -18,6 +18,7 @@ enum PreviewLoader {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown", "mkd"].contains(ext) { return .markdown }
         if VideoFrames.isForeign(url) { return .videoFrames }
+        if UTType(filenameExtension: ext)?.conforms(to: .movie) == true { return .video }
         let type = UTType(filenameExtension: ext)
         if let type {
             if type.conforms(to: .image) && type != .pdf { return .image }
@@ -271,6 +272,8 @@ struct PreviewPane: View {
                         TextPreview(url: url, markdown: false)
                     case .quickLook:
                         QuickLookPreview(url: url)
+                    case .video:
+                        VideoPreview(url: url)
                     case .videoFrames:
                         VideoFramesPreview(url: url)
                     }
@@ -512,6 +515,12 @@ private struct TextViewer: NSViewRepresentable {
 // MARK: - Everything else
 
 /// macOS's own Quick Look viewer, inline (PDF, video, audio, Office documents…).
+/// Quick Look, for files the other previews hand back (e.g. a video AVFoundation can't play).
+struct QuickLookFallback: View {
+    let url: URL
+    var body: some View { QuickLookPreview(url: url) }
+}
+
 private struct QuickLookPreview: NSViewRepresentable {
     let url: URL
 

@@ -199,7 +199,7 @@ enum Thumbnails {
         if let cg = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage { return cg }
         // Videos Quick Look can't read (MKV, AVI, WMV…): a frame from ffmpeg, if installed.
         if type?.conforms(to: .movie) == true, VideoFrames.available {
-            return await Task.detached(priority: .userInitiated) { VideoFrames.frame(url, px: px) }.value
+            return await Task.detached(priority: .userInitiated) { VideoFrames.poster(url, px: px) }.value
         }
         return nil
     }
