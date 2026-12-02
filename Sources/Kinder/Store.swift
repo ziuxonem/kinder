@@ -548,6 +548,8 @@ final class Store {
     /// Server being added (new id) or edited in the server sheet.
     var editingServer: SFTPHost?
     var renameTarget: URL?
+    /// Batch Rename sheet: the items, in the order shown.
+    var batchRename: BatchRenameRequest?
     var notice: String?
     var busy: String?
     /// 0...1 while a copy/move/sync runs (nil = no measurable progress), with "1.2 of 4.5 GB · 1 min left".
@@ -1282,10 +1284,36 @@ final class Store {
         renameTarget = url.normalized
     }
 
+    /// F2: one item is renamed in place; several open Batch Rename.
     func beginRename(_ side: Side) {
         let p = pane(side)
+        if p.selection.count > 1 { beginBatchRename(side); return }
         guard p.selection.count == 1, let url = p.selection.first else { NSSound.beep(); return }
         renameTarget = url
+    }
+
+    func beginBatchRename(_ side: Side) {
+        let p = pane(side)
+        guard !p.selection.isEmpty, !p.isWeb else { NSSound.beep(); return }
+        guard !p.isRemote else { NSSound.beep(); flash("Batch Rename works on this Mac's folders, not on servers yet"); return }
+        let shown = visible(side).map(\.url).filter { p.selection.contains($0) }
+        let rest = p.selection.subtracting(shown).sorted { $0.path < $1.path }
+        batchRename = BatchRenameRequest(side: side, urls: shown + rest)
+    }
+
+    func applyBatchRename(_ rows: [RenamePlan.Row], side: Side) {
+        do {
+            let moves = try BatchRename.apply(rows)
+            guard !moves.isEmpty else { return }
+            pushUndo("Renamed \(Format.count(moves.count, "item"))") { try BatchRename.undo(moves) }
+            let p = pane(side)
+            p.go(p.url, select: moves.first?.to, history: false)
+            p.selection = Set(moves.map { $0.to.normalized })
+            flash("Renamed \(Format.count(moves.count, "item"))")
+        } catch {
+            NSSound.beep()
+            flash("Nothing was renamed: \(error.localizedDescription)")
+        }
     }
 
     func rename(_ url: URL, to newName: String) {
@@ -1933,4 +1961,10 @@ extension Store {
             flash("Couldn't move to Trash: \(error.localizedDescription)")
         }
     }
+}
+
+struct BatchRenameRequest: Identifiable {
+    let id = UUID()
+    let side: Side
+    let urls: [URL]
 }

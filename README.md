@@ -68,6 +68,14 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Copy and Paste** (⌘C and ⌘V) between folders, and to and from Finder.
 - **New Folder** (F7 or ⇧⌘N), **New Folder with Selection** (⌃⌘N), and **New Text File** or **New Markdown File**. These are also buttons in the pane header.
 - **Rename** in place (F2).
+- **Batch Rename.** Select several items and press F2, or right-click and choose **Rename N Items…** (also **Batch Rename…** for one item). Every step shows its result in a live preview before anything changes:
+  - **Find and replace**, as plain text or a regular expression, with capture groups (`IMG_(\d+)` → `Photo $1`). Optionally match case and include the extension.
+  - **A name template** with tokens: `{name}` (after find and replace), `{orig}`, `{n}` (a number with start, step and digits, or `{n:3}`), `{date}` (modified), `{taken}` (when a photo was taken, from its EXIF data), `{parent}` (folder name) and `{ext}`. Dates take a format, for example `{taken:yyyy-MM-dd HH.mm.ss}`.
+  - **Numbering order:** as shown, by name, by date modified or by date taken.
+  - **Letter case** (lowercase, UPPERCASE, Title Case) and a **new or lowercased extension**.
+  - **Presets** for common jobs: numbering, photos by date taken, folder name and number, spaces to dashes, removing text in brackets.
+
+  Names that would clash, with each other or with files already there, are marked, and nothing is renamed until they're fixed. Names can be swapped or shifted within the batch (1→2, 2→3…). One ⌘Z undoes the whole batch. Local folders only for now.
 - **Extract from PDF.** Right-click one or more PDFs and choose what to save:
   - **Photos:** the embedded images, unchanged (JPEG photos stay JPEG).
   - **Pages as PNG** or **Pages as JPEG:** every page drawn as sharp as the photos in the PDF (their own resolution, between 150 and 600 dpi; 300 dpi for pages without photos).
@@ -132,7 +140,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 | Action | Keys |
 |---|---|
 | Switch pane | Tab |
-| Open / Quick Look / Rename | Return / Space / F2 |
+| Open / Quick Look / Rename (several: Batch Rename) | Return / Space / F2 |
 | Copy / Move to other pane | F5 / F6 |
 | New folder | F7 or ⇧⌘N |
 | New folder with selection | ⌃⌘N |

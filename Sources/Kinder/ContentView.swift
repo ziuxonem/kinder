@@ -56,6 +56,7 @@ struct ContentView: View {
         .sheet(isPresented: $store.showSync) { SyncSheet(store: store) }
         .sheet(isPresented: Binding(get: { store.lan.showSheet }, set: { store.lan.showSheet = $0 })) { LanSheet(store: store) }
         .sheet(item: $store.editingServer) { host in ServerSheet(store: store, original: host) }
+        .sheet(item: $store.batchRename) { r in BatchRenameSheet(store: store, side: r.side, urls: r.urls) }
         .sheet(isPresented: Binding(get: { store.renameTarget != nil }, set: { if !$0 { store.renameTarget = nil } })) {
             if let url = store.renameTarget { RenameSheet(store: store, url: url) }
         }

@@ -342,7 +342,13 @@ struct PaneView: View {
             Button("Copy to “\(other)” (F5)") { store.active = side; store.transfer(move: false) }
             Button("Move to “\(other)” (F6)") { store.active = side; store.transfer(move: true) }
             Divider()
-            Button("Rename… (F2)") { store.beginRename(side) }.disabled(ids.count != 1)
+            if ids.count > 1 {
+                Button("Rename \(ids.count) Items… (F2)") { store.active = side; store.beginBatchRename(side) }
+                    .disabled(pane.isRemote)
+            } else {
+                Button("Rename… (F2)") { store.beginRename(side) }
+                Button("Batch Rename…") { store.active = side; store.beginBatchRename(side) }.disabled(pane.isRemote)
+            }
             Button("New Folder with Selection (⌃⌘N)") { store.active = side; store.newFolderWithSelection(side) }
             if !pane.isRemote { Button("Copy (⌘C)") { store.copyToPasteboard(side) } }
             Button("Copy Path") { store.copyPath(side) }

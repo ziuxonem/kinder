@@ -139,6 +139,7 @@ struct KinderApp: App {
                     .keyboardShortcut("u")
                 Divider()
                 Button("Rename… (F2)") { store.beginRename(store.active) }
+                Button("Batch Rename…") { store.beginBatchRename(store.active) }
                 Button("Move to Trash (⌫)") { store.trashSelection(store.active) }
                 Button("Copy Path") { store.copyPath(store.active) }
                     .keyboardShortcut("c", modifiers: [.command, .option])
@@ -192,6 +193,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_RENAME_UI"] {
+            // Opens Batch Rename on every file of the folder with a preset, and saves the sheet to KINDER_SNAPSHOT.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.left.selection = Set(store.visible(.left).map(\.url))
+                    UserDefaults.standard.set(nil, forKey: RenameRules.saved)
+                    if let d = try? JSONEncoder().encode(RenameRules.presets[2].rules) { UserDefaults.standard.set(d, forKey: RenameRules.saved) }
+                    NSApp.appearance = NSAppearance(named: .aqua) // snapshots of sheets come out on white
+                    store.beginBatchRename(.left)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"],
+                           let sheet = NSApp.windows.first(where: { $0.isSheet && $0.isVisible }), let v = sheet.contentView,
+                           let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                            v.cacheDisplay(in: v.bounds, to: rep)
+                            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                        }
+                        exit(0)
+                    }
+                }
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_RENAME_TEST"] {
+            // Batch Rename on a scratch folder: previews for several rules, then a shift 1→2, 2→3, 3→4 applied and undone.
+            let d = URL(fileURLWithPath: dir)
+            func items(_ names: [String]) -> [RenameItem] {
+                names.map { RenameItem(url: d.appendingPathComponent($0), isDir: false, modified: Date(timeIntervalSince1970: 1_717_236_000)) }
+            }
+            func show(_ title: String, _ names: [String], _ r: RenameRules) {
+                let p = BatchRename.plan(items(names), r)
+                print("== \(title)\(p.regexError.map { " [\($0)]" } ?? "")")
+                for row in p.rows { print("   \(row.url.lastPathComponent) → \(row.newName)\(row.problem.map { "   !! \($0)" } ?? "")") }
+            }
+            show("regex IMG_(\\d+) → Photo $1", ["IMG_0001.JPG", "IMG_0002.JPG", "notes.txt"],
+                 RenameRules(find: "IMG_(\\d+)", replace: "Photo $1", regex: true, lowercaseExtension: true))
+            show("numbering {name} {n}, auto width", (1...11).map { "f\($0).txt" }, RenameRules(template: "{name} {n}"))
+            show("date + number from 7", ["a.txt", "b.txt"], RenameRules(template: "{date} {n:3}", start: 7))
+            show("clash with existing other.txt", ["x.txt"], RenameRules(template: "other"))
+            show("two get the same name", ["x.txt", "y.txt"], RenameRules(template: "same"))
+            show("brackets preset", ["Report (final) [v2].pdf"], RenameRules.presets[5].rules)
+            show("bad regex", ["x.txt"], RenameRules(find: "(", regex: true))
+            let shift = BatchRename.plan(items(["1.txt", "2.txt", "3.txt"]), RenameRules(template: "{n}", start: 2, order: .name))
+            print("== shift preview problems:", shift.problemCount)
+            do {
+                let moves = try BatchRename.apply(shift.rows)
+                let after = (try? FileManager.default.contentsOfDirectory(atPath: dir))?.sorted() ?? []
+                print("after apply:", after, "| contents:", ["2.txt", "3.txt", "4.txt"].map { (try? String(contentsOf: d.appendingPathComponent($0), encoding: .utf8)) ?? "?" })
+                try BatchRename.undo(moves)
+                print("after undo:", ((try? FileManager.default.contentsOfDirectory(atPath: dir))?.sorted() ?? []),
+                      "| contents:", ["1.txt", "2.txt", "3.txt"].map { (try? String(contentsOf: d.appendingPathComponent($0), encoding: .utf8)) ?? "?" })
+            } catch { print("apply failed:", error) }
+            exit(0)
+        }
         if ProcessInfo.processInfo.environment["KINDER_KEYCHAIN_TEST"] != nil {
             // Needs KINDER_KEYCHAIN_SERVICE and KINDER_KEYCHAIN_LEGACY set to test-only item names,
             // and a legacy item "old-host" made with `security add-generic-password -A`.
