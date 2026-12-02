@@ -70,9 +70,10 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Rename** in place (F2).
 - **Extract from PDF.** Right-click one or more PDFs and choose what to save:
   - **Photos:** the embedded images, unchanged (JPEG photos stay JPEG).
-  - **Pages as PNG** or **Pages as JPEG:** every page rendered at 150 dpi.
+  - **Pages as PNG** or **Pages as JPEG:** every page drawn as sharp as the photos in the PDF (their own resolution, between 150 and 600 dpi; 300 dpi for pages without photos).
 
   The images go into a new folder named after the PDF, next to it (`report.pdf` → `report/`, or `report 2/` if that's taken). Undo moves the folder to the Trash. This uses [Poppler](https://poppler.freedesktop.org)'s `pdfimages` and `pdftoppm` (`brew install poppler`).
+- **Trash on every drive.** The Trash lists files trashed from external drives too (macOS keeps them on that drive), like Finder.
 - **Move to Trash with Undo.** A banner offers Undo (⌘Z) for trashing, copies, moves, renames and new items. Empty Trash… is ⇧⌘⌫.
 
 ### Finding duplicates

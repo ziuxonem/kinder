@@ -167,10 +167,7 @@ extension Store {
 
     // MARK: Trash
 
-    static var trashURL: URL {
-        FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
-    }
+    static var trashURL: URL { TrashFolders.home }
 
     func isInTrash(_ url: URL) -> Bool {
         guard url.isFileURL else { return false }
@@ -200,10 +197,7 @@ extension Store {
     /// Without Full Disk Access the Trash can't be read, so Finder is asked to empty it instead.
     func emptyTrash() {
         let fm = FileManager.default
-        var folders = [Self.trashURL]
-        for v in volumes where v.path != "/" {
-            folders.append(v.appendingPathComponent(".Trashes/\(getuid())"))
-        }
+        let folders = [Self.trashURL] + TrashFolders.others()
         var readable = true
         var items: [URL] = []
         for f in folders {
@@ -281,5 +275,35 @@ extension Store {
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
             NSWorkspace.shared.open(u)
         }
+    }
+}
+
+/// Where trashed files are: your Trash in your home folder, and on every other drive a hidden
+/// `.Trashes/<your user id>` folder (macOS keeps files trashed from a drive on that drive).
+/// The Trash view lists them all together, like Finder.
+enum TrashFolders {
+    static var home: URL {
+        FileManager.default.urls(for: .trashDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+    }
+
+    static func isHome(_ url: URL) -> Bool { url.isFileURL && url.normalized.path == home.normalized.path }
+
+    /// Your trash folders on other mounted drives that exist.
+    static func others() -> [URL] {
+        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+        return volumes.filter { $0.path != "/" }
+            .map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Everything in the Trash, on every drive. Fails only if nothing at all can be read.
+    static func list() throws -> [FileItem] {
+        var items: [FileItem] = []
+        var homeError: Error?
+        do { items = try FileItem.listFolder(home) } catch { homeError = error }
+        for folder in others() { items += (try? FileItem.listFolder(folder)) ?? [] }
+        if let homeError, items.isEmpty { throw homeError }
+        return items
     }
 }

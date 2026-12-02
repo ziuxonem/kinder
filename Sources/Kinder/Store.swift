@@ -47,6 +47,8 @@ final class Pane: Identifiable {
     private(set) var duCount = 0
 
     @ObservationIgnored private var watcher: DirectoryWatcher?
+    /// Other drives' trash folders, while this pane shows the Trash.
+    @ObservationIgnored private var extraWatchers: [DirectoryWatcher] = []
     @ObservationIgnored private var watcherURL: URL?
     @ObservationIgnored private var loadToken = 0
     @ObservationIgnored private var duTask: Task<Void, Never>?
@@ -117,6 +119,7 @@ final class Pane: Identifiable {
         duplicates?.cancel()
         stopDU()
         watcher = nil
+        extraWatchers = []
         webController?.webView.stopLoading()
     }
 
@@ -368,7 +371,7 @@ final class Pane: Identifiable {
             children = [:]
         }
         selection = select.map { [$0.normalized] } ?? (changed ? [] : selection)
-        if changed { watcher = nil; watcherURL = nil }
+        if changed { watcher = nil; extraWatchers = []; watcherURL = nil }
         reload(scroll: true)
     }
 
@@ -413,14 +416,20 @@ final class Pane: Identifiable {
             let result = Result { try FileItem.list(dir) }
             // Opened here, not on the main thread: it can wait on a privacy prompt.
             let fd = needWatcher ? DirectoryWatcher.openFolder(dir) : -1
+            // The Trash also shows other drives' trash folders: watch those too.
+            let extraFDs = needWatcher && TrashFolders.isHome(dir) ? TrashFolders.others().map(DirectoryWatcher.openFolder) : []
             let free = dir.isFileURL
                 ? (try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
                 : nil
             await MainActor.run { [weak self] in
-                guard let self, token == self.loadToken, self.url == dir else { if fd >= 0 { Darwin.close(fd) }; return }
+                guard let self, token == self.loadToken, self.url == dir else {
+                    for f in [fd] + extraFDs where f >= 0 { Darwin.close(f) }
+                    return
+                }
                 if fd >= 0 {
                     self.watcher = DirectoryWatcher(fd: fd) { [weak self] in self?.reload() }
                     self.watcherURL = dir
+                    self.extraWatchers = extraFDs.compactMap { DirectoryWatcher(fd: $0) { [weak self] in self?.reload() } }
                 }
                 if self.freeSpace != free { self.freeSpace = free }
                 switch result {

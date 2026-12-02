@@ -192,6 +192,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if ProcessInfo.processInfo.environment["KINDER_TRASH_TEST"] != nil {
+            // Opens the Trash and counts its items per drive (names aren't printed).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                store.navigate(.left, to: Store.trashURL)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    let p = store.left
+                    let byDrive = Dictionary(grouping: p.items) { $0.url.path.hasPrefix("/Volumes/") ? $0.url.pathComponents[2] : "home" }
+                    print("Trash pane:", p.items.count, "items", byDrive.mapValues(\.count), "error:", p.error ?? "-",
+                          "in trash:", store.isInTrash(p.url))
+                    fflush(stdout); exit(0)
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_LAN_TEST"] {
             // Serves `dir` as "Test" with key "testkey" (writable) without touching the saved settings.
             let s = LanServer(config: .init(shares: [("Test", URL(fileURLWithPath: dir).normalized)], writable: true, key: "testkey"))

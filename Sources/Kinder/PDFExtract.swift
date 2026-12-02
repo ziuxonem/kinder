@@ -17,13 +17,42 @@ enum PDFExtraction: CaseIterable {
     var tool: String { self == .photos ? "pdfimages" : "pdftoppm" }
 
     /// Arguments for the tool; `prefix` is the output path without a number or extension.
-    func arguments(pdf: URL, prefix: URL) -> [String] {
+    /// Pages are drawn at `dpi` (see `pageDPI`).
+    func arguments(pdf: URL, prefix: URL, dpi: Int) -> [String] {
         switch self {
-        // Images in their original format (JPEG photos stay JPEG), named with their page number.
+        // Images in their original format (JPEG photos stay JPEG), at full size, named with their page number.
         case .photos: ["-all", "-p", pdf.path, prefix.appendingPathComponent("image").path]
-        case .pagesPNG: ["-png", "-r", "150", pdf.path, prefix.appendingPathComponent("page").path]
-        case .pagesJPEG: ["-jpeg", "-jpegopt", "quality=90", "-r", "150", pdf.path, prefix.appendingPathComponent("page").path]
+        case .pagesPNG: ["-png", "-r", "\(dpi)", pdf.path, prefix.appendingPathComponent("page").path]
+        case .pagesJPEG: ["-jpeg", "-jpegopt", "quality=90", "-r", "\(dpi)", pdf.path, prefix.appendingPathComponent("page").path]
         }
+    }
+
+    /// Resolution for drawing pages: as sharp as the PDF's own pictures, so a photo on a page keeps
+    /// its full detail (a fixed 150 dpi drew a 2400-pixel photo on an A4 page about 1075 pixels wide).
+    /// Uses the highest resolution of the pictures that are at least 300×300 pixels (small logos
+    /// and icons don't count), between 150 and 600 dpi. Pages without pictures get 300 dpi.
+    static func pageDPI(pdf: URL) -> Int {
+        let fallback = 300
+        guard let tool = toolURL("pdfimages") else { return fallback }
+        let p = Process()
+        p.executableURL = tool
+        p.arguments = ["-list", pdf.path]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return fallback }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        // Columns: page num type width height color comp bpc enc interp object ID x-ppi y-ppi size ratio
+        var best = 0
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            let c = line.split(separator: " ", omittingEmptySubsequences: true)
+            guard c.count >= 14, c[2] == "image", let w = Int(c[3]), let h = Int(c[4]), w >= 300, h >= 300,
+                  let x = Int(c[12]), let y = Int(c[13]) else { continue }
+            best = max(best, max(x, y))
+        }
+        guard best > 0 else { return fallback }
+        return min(600, max(150, (best + 9) / 10 * 10))
     }
 
     /// Finds a Poppler tool in the usual Homebrew and MacPorts places, then on PATH.
@@ -66,7 +95,7 @@ extension Store {
                 }
                 let p = Process()
                 p.executableURL = tool
-                p.arguments = kind.arguments(pdf: pdf, prefix: folder)
+                p.arguments = kind.arguments(pdf: pdf, prefix: folder, dpi: kind == .photos ? 0 : PDFExtraction.pageDPI(pdf: pdf))
                 let err = Pipe()
                 p.standardError = err
                 p.standardOutput = FileHandle.nullDevice

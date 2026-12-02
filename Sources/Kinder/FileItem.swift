@@ -61,6 +61,11 @@ struct FileItem: Identifiable, Hashable {
     /// Reads a directory (local or sftp) off the main thread.
     static func list(_ dir: URL) throws -> [FileItem] {
         if dir.isRemote { return try SFTP.list(dir) }
+        if TrashFolders.isHome(dir) { return try TrashFolders.list() } // with other drives' trash
+        return try listFolder(dir)
+    }
+
+    static func listFolder(_ dir: URL) throws -> [FileItem] {
         let urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])
         return urls.compactMap(FileItem.init(url:))
     }
