@@ -4,19 +4,9 @@ A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/Swi
 
 **Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them. Downloads land straight in the folder shown in the other pane, so you don't have to dig them out of ~/Downloads.
 
-![Two panes with a Markdown preview](pics/panes.webp)
+![Explorer in dark mode: Disk Usage on the left, a photo library in a web pane on the right](pics/web-pane.webp)
 
-## Showcase
-
-**Two panes and a preview.** Browse with two panes side by side and a preview panel. The preview renders Markdown (shown here), PDFs, videos, images and more. The active pane shows Disk Usage sizes.
-
-**A web app next to your files.** On the left, Disk Usage draws folder sizes on an external drive as bars inside a tree. On the right, a pane is a browser tab showing a self-hosted document archive (Paperless-ngx). It has just confirmed two uploaded scans.
-
-![Disk usage and a web app in a pane](pics/disk-usage.webp)
-
-**Dark mode.** On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich) is open in a web pane, and downloads from it go into the folder on the left.
-
-![Dark mode with a web pane](pics/web-pane.webp)
+On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich) is open in a web pane.
 
 ## Features
 
