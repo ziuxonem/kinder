@@ -32,6 +32,10 @@ struct PaneView: View {
                 TabStrip(store: store, side: pane.side)
                 Divider()
             }
+            if pane.flat && pane.duplicates == nil {
+                FlatBar(store: store, pane: pane)
+                Divider()
+            }
             if let dupes = pane.duplicates {
                 DuplicatesView(store: store, pane: pane, session: dupes)
             } else if pane.isWeb {
@@ -91,7 +95,8 @@ struct PaneView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 8), count: cols), spacing: 10) {
                         ForEach(rows) { item in
                             ThumbCell(item: item, size: size, selected: pane.selection.contains(item.url),
-                                      detail: du ? pane.duSize(item, apparent: store.duApparent).map(Format.bytes) : nil)
+                                      detail: pane.flat ? (item.subfolder.isEmpty ? nil : item.subfolder)
+                                          : du ? pane.duSize(item, apparent: store.duApparent).map(Format.bytes) : nil)
                                 .id(item.url)
                                 .onTapGesture(count: 2) {
                                     store.active = pane.side
@@ -190,6 +195,17 @@ struct PaneView: View {
                 .width(min: 80, ideal: 130, max: 200)
                 .customizationID("modified")
 
+                TableColumn("Folder", value: \.subfolder) { item in
+                    Text(item.subfolder.isEmpty ? "–" : item.subfolder)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .help(item.url.deletingLastPathComponent().path)
+                }
+                .width(min: 80, ideal: 180)
+                .customizationID("folder")
+                .defaultVisibility(.hidden)
+
                 TableColumn("Kind", value: \.kind) { item in
                     Text(item.kind).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -213,6 +229,8 @@ struct PaneView: View {
             .alternatingRowBackgrounds(store.theme == .plain ? .automatic : .disabled)
             .background(TableTuner(side: pane.side))
             .environment(\.defaultMinListRowHeight, 20)
+            .onAppear { columns[visibility: "folder"] = pane.flat ? .visible : .hidden }
+            .onChange(of: pane.flat) { columns[visibility: "folder"] = pane.flat ? .visible : .hidden }
             .onChange(of: columns) {
                 if let data = try? JSONEncoder().encode(columns) {
                     UserDefaults.standard.set(data, forKey: columnsKey)
@@ -454,6 +472,10 @@ private struct PaneHeader: View {
                 }
                 IconButton(systemName: "terminal", help: "Open in Terminal (⌥⌘T)") {
                     store.active = pane.side; store.openTerminal(pane.side, folder: pane.url)
+                }
+                IconButton(systemName: pane.flat ? "rectangle.stack.fill" : "rectangle.stack",
+                           help: pane.flat ? "Back to This Folder Only (⌘B)" : "Show All Files in Subfolders (⌘B)") {
+                    store.toggleFlat(pane.side)
                 }
                 IconButton(systemName: pane.viewMode == .list ? "square.grid.2x2" : "list.bullet",
                            help: pane.viewMode == .list ? "Show as Thumbnails (⌘1)" : "Show as List (⌘2)") {
@@ -715,8 +737,10 @@ private struct PaneFooter: View {
                     let pct = pane.duCount > 0 ? pane.duDone * 100 / pane.duCount : 0
                     Text("· scanning \(pct)%…")
                 }
+            } else if pane.flat && pane.flatListing {
+                Text("Listing… \(Format.count(pane.items.count, "file"))")
             } else if selected.isEmpty {
-                Text(Format.count(rows.count, "item"))
+                Text(Format.count(rows.count, pane.flat ? "file" : "item") + (pane.flatTruncated ? " (stopped at \(FlatListing.limit.formatted()))" : ""))
             } else {
                 let bytes = selected.reduce(Int64(0)) { $0 + (store.displaySize($1, in: pane.side) ?? 0) }
                 Text("\(selected.count) of \(rows.count) selected" + (bytes > 0 ? ", \(Format.bytes(bytes))" : ""))
@@ -958,5 +982,33 @@ private struct ThumbCell: View {
             let px = Thumbnails.bucket(forPoints: size, scale: scale)
             image = await Thumbnails.image(for: item, px: px)
         }
+    }
+}
+
+/// Shown under the header while a tab lists all files in subfolders.
+private struct FlatBar: View {
+    let store: Store
+    let pane: Pane
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "rectangle.stack.fill").foregroundStyle(Color.accentColor)
+            Text("All files in subfolders").fontWeight(.medium)
+            Text("· " + (pane.flatListing ? "listing… \(pane.items.count.formatted())" : Format.count(pane.items.count, "file")))
+                .foregroundStyle(.secondary).monospacedDigit()
+            if pane.flatTruncated {
+                Text("· stopped at \(FlatListing.limit.formatted()): open a smaller folder to see everything")
+                    .foregroundStyle(.orange)
+            }
+            Spacer(minLength: 4)
+            Button { store.toggleFlat(pane.side) } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .help("Back to This Folder Only (⌘B)")
+        }
+        .font(.system(size: 11))
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(Color.accentColor.opacity(0.08))
     }
 }

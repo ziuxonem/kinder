@@ -114,8 +114,32 @@ final class Pane: Identifiable {
     /// Find Duplicates results shown in this tab instead of the folder listing (nil: a normal tab).
     var duplicates: DuplicateSession?
 
+    // MARK: Files in Subfolders (⌘B)
+
+    /// Lists every file below the folder in one flat list (see FlatView.swift).
+    var flat = false {
+        didSet {
+            guard flat != oldValue else { return }
+            if flat { collapseAll() } else { flatWatcher = nil }
+            items = []; itemsByName = [:]; loaded = false
+            reload(scroll: true)
+        }
+    }
+    /// The flat list is still being filled.
+    private(set) var flatListing = false
+    /// The flat list stopped at FlatListing.limit.
+    private(set) var flatTruncated = false
+    @ObservationIgnored private var flatWatcher: TreeWatcher?
+    @ObservationIgnored private var flatDirs = Set<String>()
+    @ObservationIgnored private var flatPending = Set<String>()
+    @ObservationIgnored private var flatRescan = false
+    @ObservationIgnored private var flatTimer: DispatchWorkItem?
+    /// Set by the store: whether hidden files are listed.
+    @ObservationIgnored var showHiddenNow: () -> Bool = { false }
+
     /// Closing the tab: stop background work.
     func close() {
+        flatWatcher = nil
         duplicates?.cancel()
         stopDU()
         watcher = nil
@@ -176,7 +200,7 @@ final class Pane: Identifiable {
         var list = showHidden ? level : level.filter { !$0.isHidden }
         let q = search.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty { list = list.filter { $0.name.localizedCaseInsensitiveContains(q) } }
-        if duMode && !isRemote {
+        if duMode && !isRemote && !flat {
             // Largest first, folders and files mixed (like nnn); unscanned folders last.
             return list.sorted {
                 let a = duSize($0, apparent: apparent) ?? -1, b = duSize($1, apparent: apparent) ?? -1
@@ -230,6 +254,84 @@ final class Pane: Identifiable {
 
     func item(_ url: URL) -> FileItem? { allItems.first { $0.url == url } }
 
+    // MARK: Files in Subfolders listing
+
+    /// Lists the whole tree in the background, showing files as they come.
+    private func reloadFlat(scroll: Bool) {
+        loadToken += 1
+        let token = loadToken
+        let root = url.resolvingSymlinksInPath()
+        let showHidden = showHiddenNow()
+        watcher = nil; extraWatchers = []; watcherURL = nil
+        flatWatcher = nil
+        loading = true
+        flatListing = true
+        flatTruncated = false
+        items = []
+        itemsByName = [:]
+        error = nil
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let r = FlatListing.scan(root, root: root, showHidden: showHidden, batch: { chunk in
+                Task { @MainActor [weak self] in
+                    guard let self, token == self.loadToken else { return }
+                    self.items += chunk
+                    if !self.loaded { self.loaded = true } // usable while it fills
+                }
+            })
+            await MainActor.run { [weak self] in
+                guard let self, token == self.loadToken else { return }
+                self.items = r.files
+                self.itemsByName = Dictionary(r.files.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+                self.flatDirs = r.dirs
+                self.flatTruncated = r.truncated
+                self.flatListing = false
+                self.loaded = true
+                self.loading = false
+                let present = Set(r.files.map(\.url))
+                self.selection.formIntersection(present)
+                if scroll { self.scrollMinimal = false; self.scrollRequest += 1 }
+                self.flatWatcher = TreeWatcher(root) { [weak self] dirs, rescan in self?.flatChanged(dirs, rescan: rescan) }
+            }
+        }
+    }
+
+    /// FSEvents: collects changed folders for a moment, then updates only those.
+    private func flatChanged(_ dirs: [String], rescan: Bool) {
+        guard flat, !flatListing else { return }
+        flatPending.formUnion(dirs)
+        flatRescan = flatRescan || rescan || flatPending.count > 200
+        flatTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.applyFlatChanges() }
+        flatTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    private func applyFlatChanges() {
+        let dirs = Array(flatPending), rescan = flatRescan
+        flatPending = []; flatRescan = false
+        if rescan { reloadFlat(scroll: false); return }
+        let token = loadToken
+        let known = flatDirs, root = url.resolvingSymlinksInPath(), showHidden = showHiddenNow()
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let u = FlatListing.update(changed: dirs, knownDirs: known, root: root, showHidden: showHidden)
+            await MainActor.run { [weak self] in
+                guard let self, token == self.loadToken, self.flat else { return }
+                func under(_ path: String, _ tree: String) -> Bool { path == tree || path.hasPrefix(tree + "/") }
+                var list = self.items.filter { f in
+                    let parent = f.url.deletingLastPathComponent().path
+                    return !u.removeParents.contains(parent) && !u.removeTrees.contains { under(parent, $0) }
+                }
+                let have = Set(list.map(\.url))
+                list += u.add.filter { !have.contains($0.url) }
+                self.flatDirs = self.flatDirs.filter { d in !u.removeTrees.contains { under(d, $0) } }.union(u.dirsAdded)
+                for f in list where self.itemsByName[f.name]?.modified != f.modified { IconCache.forget(f.url) }
+                self.items = list
+                self.itemsByName = Dictionary(list.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+                self.selection.formIntersection(Set(list.map(\.url)))
+            }
+        }
+    }
+
     // MARK: Expand / collapse
 
     func isExpanded(_ url: URL) -> Bool { expanded.contains(url) }
@@ -280,7 +382,7 @@ final class Pane: Identifiable {
 
     /// Scans children that don't have a size yet (all of them with `rescan`).
     func startDU(rescan: Bool = false) {
-        guard duMode, url.isFileURL, loaded, error == nil else { return }
+        guard duMode, !flat, url.isFileURL, loaded, error == nil else { return }
         DUWatcher.shared.watch(url.path)
         if rescan {
             DUCache.shared.invalidateTree(url.path)
@@ -371,7 +473,7 @@ final class Pane: Identifiable {
             children = [:]
         }
         selection = select.map { [$0.normalized] } ?? (changed ? [] : selection)
-        if changed { watcher = nil; extraWatchers = []; watcherURL = nil }
+        if changed { watcher = nil; extraWatchers = []; watcherURL = nil; flatWatcher = nil }
         reload(scroll: true)
     }
 
@@ -405,6 +507,7 @@ final class Pane: Identifiable {
             if web.webView.url == url { if !scroll { web.webView.reload() } } else { web.load(url) }
             return
         }
+        if flat && url.isFileURL { reloadFlat(scroll: scroll); return }
         // Something here may have changed, so totals of this folder and its parents are stale.
         if url.isFileURL { DUCache.shared.invalidateUp(url.path) }
         loadToken += 1
@@ -483,7 +586,19 @@ final class Store {
     var active: Side = .left
     var search = ""
     var showHidden = UserDefaults.standard.bool(forKey: "showHidden") {
-        didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden") }
+        didSet {
+            UserDefaults.standard.set(showHidden, forKey: "showHidden")
+            for p in allPanes where p.flat && p.loaded { p.reload() } // hidden files are left out while listing
+        }
+    }
+
+    /// ⌘B: every file below the folder in one list, or back to the normal view.
+    func toggleFlat(_ side: Side) {
+        let p = pane(side)
+        guard !p.isWeb, p.duplicates == nil else { NSSound.beep(); return }
+        guard p.url.isFileURL else { NSSound.beep(); flash("Files in Subfolders works on this Mac's folders, not on servers yet"); return }
+        p.flat.toggle()
+        save(side)
     }
     /// Window background theme (View → Theme).
     var theme = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .plain {
@@ -587,6 +702,9 @@ final class Store {
                 tabIndex[side] = 0
             } else {
                 tabs[side] = list.map { makePane(side, $0) }
+                // Tabs that showed Files in Subfolders open that way again.
+                let flats = d.array(forKey: "tabsFlat-\(side.rawValue)") as? [Bool] ?? []
+                for (p, f) in zip(tabs[side]!, flats) where f && p.url.isFileURL { p.flat = true }
                 tabIndex[side] = min(max(0, d.integer(forKey: "tabIndex-\(side.rawValue)")), list.count - 1)
             }
             // Only the tab on show is listed now; the others load when selected.
@@ -621,6 +739,7 @@ final class Store {
     private func makePane(_ side: Side, _ url: URL) -> Pane {
         let p = Pane(side: side, url: url)
         p.order = { [weak self] in self?.visible(side).map(\.url) ?? [] }
+        p.showHiddenNow = { [weak self] in self?.showHidden ?? false }
         // Web pages download into the other pane's folder when it shows a local one.
         p.downloadFolder = { [weak self] in
             guard let self else { return FileManager.default.homeDirectoryForCurrentUser }
@@ -778,6 +897,7 @@ final class Store {
         let d = UserDefaults.standard
         d.set(string(pane(side).url), forKey: side == .left ? "leftPath" : "rightPath")
         d.set(tabs(side).map { string($0.url) }, forKey: "tabs-\(side.rawValue)")
+        d.set(tabs(side).map(\.flat), forKey: "tabsFlat-\(side.rawValue)")
         d.set(selectedTab(side), forKey: "tabIndex-\(side.rawValue)")
     }
 
@@ -1355,8 +1475,23 @@ final class Store {
         guard requireSplit("pick the destination folder in the new pane, then press \(move ? "F6" : "F5") again") else { return }
         let items = activePane.selectedItems
         guard !items.isEmpty else { NSSound.beep(); flash("Select something to \(move ? "move" : "copy") first"); return }
+        // From Files in Subfolders: keep the folder structure, or put everything in one folder?
+        var subfolders: [URL: String] = [:]
+        if activePane.flat, items.contains(where: { !$0.subfolder.isEmpty }), !otherPane.url.isRemote {
+            let alert = NSAlert()
+            alert.messageText = "\(move ? "Move" : "Copy") \(Format.count(items.count, "file")) from subfolders"
+            alert.informativeText = "Keep the subfolders they're in (for example “2024/Summer/a.jpg”), or put them all directly into “\(otherPane.url.lastPathComponent)”?"
+            alert.addButton(withTitle: "Keep Subfolders")
+            alert.addButton(withTitle: "Into One Folder")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: for i in items where !i.subfolder.isEmpty { subfolders[i.url.normalized] = i.subfolder }
+            case .alertSecondButtonReturn: break
+            default: return
+            }
+        }
         transfer(items.map(\.url), to: otherPane.url, move: move,
-                 dirs: Set(items.filter(\.isDir).map(\.url)))
+                 dirs: Set(items.filter(\.isDir).map(\.url)), subfolders: subfolders)
     }
 
     func copyToPasteboard(_ side: Side) {
@@ -1398,7 +1533,8 @@ final class Store {
 
     /// Copies or moves `urls` (local or sftp) into the folder `dir` (local or sftp).
     /// `dirs` says which remote sources are folders (needed to delete them after a move).
-    func transfer(_ urls: [URL], to dir: URL, move: Bool, dirs: Set<URL> = []) {
+    /// `subfolders`: put these sources into that path below `dir` instead (created as needed).
+    func transfer(_ urls: [URL], to dir: URL, move: Bool, dirs: Set<URL> = [], subfolders: [URL: String] = [:]) {
         guard busy == nil else { NSSound.beep(); flash("Wait for the current operation to finish"); return }
         guard !dir.isWeb else { NSSound.beep(); flash("The other pane shows a web page: pick a folder there first"); return }
         let dir = dir.normalized
@@ -1408,15 +1544,17 @@ final class Store {
                 NSSound.beep(); flash("Can't \(move ? "move" : "copy") “\(u.lastPathComponent)” into itself"); return
             }
         }
+        // Where each item goes (its kept subfolder, or the folder itself).
+        let target: (URL) -> URL = { u in subfolders[u].map { dir.appendingPathComponent($0, isDirectory: true) } ?? dir }
         // Items already in the destination folder: moving is a no-op, copying makes "name 2".
-        let sameFolder = Set(urls.filter { $0.parentFolder == dir })
+        let sameFolder = Set(urls.filter { $0.parentFolder == target($0) })
         let candidates = move ? urls.filter { !sameFolder.contains($0) } : urls
         guard !candidates.isEmpty else { NSSound.beep(); return }
         if urls.contains(where: \.isRemote) || dir.isRemote {
             remoteTransfer(candidates, to: dir, move: move, sameFolder: sameFolder, dirs: dirs)
             return
         }
-        let conflicts = candidates.filter { !sameFolder.contains($0) && FileOps.exists(dir.appendingPathComponent($0.lastPathComponent)) }
+        let conflicts = candidates.filter { !sameFolder.contains($0) && FileOps.exists(target($0).appendingPathComponent($0.lastPathComponent)) }
         var resolution = Conflict.keepBoth
         if !conflicts.isEmpty {
             guard let r = askConflict(conflicts.map(\.lastPathComponent), dir: dir) else { return }
@@ -1459,14 +1597,16 @@ final class Store {
                     self.busy = "\(verb) \(i + 1) of \(total): \(src.lastPathComponent)"
                     self.reportProgress(bytes: soFar, of: totalBytes, since: started)
                 }
-                var dst = dir.appendingPathComponent(src.lastPathComponent)
+                let into = target(src)
+                var dst = into.appendingPathComponent(src.lastPathComponent)
                 do {
+                    if into != dir { try fm.createDirectory(at: into, withIntermediateDirectories: true) }
                     if sameFolder.contains(src) {
-                        dst = FileOps.uniqueURL(for: src.lastPathComponent, in: dir)
+                        dst = FileOps.uniqueURL(for: src.lastPathComponent, in: into)
                     } else if FileOps.exists(dst) {
                         switch resolution {
                         case .skip: continue
-                        case .keepBoth: dst = FileOps.uniqueURL(for: src.lastPathComponent, in: dir)
+                        case .keepBoth: dst = FileOps.uniqueURL(for: src.lastPathComponent, in: into)
                         case .replace: try FileOps.trash(dst); replaced += 1
                         }
                     }

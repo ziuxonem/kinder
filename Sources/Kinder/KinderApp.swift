@@ -52,6 +52,8 @@ struct KinderApp: App {
                 Button("Smaller Thumbnails") { store.zoomThumbnails(-32) }
                     .keyboardShortcut("-")
                 Button("Thumbnail Cache…") { store.manageThumbnailCache() }
+                Toggle("Show Files in Subfolders", isOn: Binding(get: { store.activePane.flat }, set: { _ in store.toggleFlat(store.active) }))
+                    .keyboardShortcut("b")
                 Divider()
                 Toggle("Folder Tree", isOn: Binding(get: { store.showTree }, set: { store.showTree = $0 }))
                     .keyboardShortcut("f", modifiers: [.command, .option])
@@ -193,6 +195,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_FLAT_PERF"] {
+            let t = Date()
+            let r = FlatListing.scan(URL(fileURLWithPath: dir), root: URL(fileURLWithPath: dir), showHidden: false, cancelled: { false })
+            print("flat scan:", r.files.count, "files,", r.dirs.count, "folders, truncated:", r.truncated, String(format: "%.1fs", Date().timeIntervalSince(t)))
+            exit(0)
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_FLAT_TEST"] {
+            // Files in Subfolders on <dir>/tree: listing, live updates, keep-subfolders copy to <dir>/dest.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                let root = URL(fileURLWithPath: dir).appendingPathComponent("tree"), dest = URL(fileURLWithPath: dir).appendingPathComponent("dest")
+                if !store.split { store.toggleSplit() }
+                store.left.go(root.normalized)
+                store.right.go(dest.normalized)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.toggleFlat(.left)
+                    @MainActor func list(_ t: String) {
+                        let rows = store.visible(.left).map { ($0.subfolder.isEmpty ? "" : $0.subfolder + "/") + $0.name }
+                        print(t, rows.sorted())
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        list("listed:")
+                        let fm = FileManager.default
+                        try? "n".write(to: root.appendingPathComponent("sub1/new.txt"), atomically: true, encoding: .utf8)
+                        try? fm.moveItem(at: URL(fileURLWithPath: dir).appendingPathComponent("outside"), to: root.appendingPathComponent("moved-in"))
+                        try? fm.removeItem(at: root.appendingPathComponent("sub1/deep"))
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                            list("after changes:")
+                            let picks = store.visible(.left).filter { $0.name == "b.txt" || $0.name == "m1.txt" || $0.name == "a.txt" }
+                            var subs: [URL: String] = [:]
+                            for i in picks where !i.subfolder.isEmpty { subs[i.url.normalized] = i.subfolder }
+                            store.transfer(picks.map(\.url), to: dest, move: false, subfolders: subs)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                let e = fm.enumerator(atPath: dest.path)?.allObjects as? [String] ?? []
+                                print("dest:", e.sorted(), "| undo:", store.undoLabel ?? "-")
+                                if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let w = NSApp.windows.first(where: { $0.isVisible }),
+                                   let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                                    v.cacheDisplay(in: v.bounds, to: rep)
+                                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                                }
+                                fflush(stdout); exit(0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_RENAME_UI"] {
             // Opens Batch Rename on every file of the folder with a preset, and saves the sheet to KINDER_SNAPSHOT.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

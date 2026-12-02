@@ -18,6 +18,8 @@ struct FileItem: Identifiable, Hashable {
     let size: Int64        // -1 for folders
     let modified: Date
     let kind: String
+    /// In the Files in Subfolders view: the folder it's in, relative to the pane's folder ("" = top).
+    var subfolder = ""
 
     var id: URL { url }
     /// Sort keys for the table (folders always come first; see Pane.visible).

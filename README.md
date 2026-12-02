@@ -50,6 +50,11 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Thumbnail view** (⌘1, and ⌘2 for the list). Change the thumbnail size with ⌘+ and ⌘−. Thumbnails are cached in one SQLite file in `~/Library/Caches`, so folders you've seen before open instantly. The cache can be managed under Thumbnail Cache….
 - **Navigation:** Back and Forward (⌘[ and ⌘]), Enclosing Folder (⌘↑), Home (⇧⌘H), Downloads (⌥⌘L), Applications (⇧⌘A), and a clickable path bar.
 - **Go to Address or Folder…** (⌘L) takes a path, `~/…`, an SFTP address or a web URL.
+- **Files in Subfolders** (⌘B, or the stack button in the pane header): the tab lists every file in the folder and all its subfolders in one list, with no folders to expand. A Folder column shows where each file is and sorts like any other column. The filter, Select by Pattern, thumbnails (captioned with the subfolder), the preview, Batch Rename, Find Duplicates and copying all work across the whole tree.
+  - The list fills in while it's being read, stops at 200,000 files (and says so), and updates by itself when files are added, removed or moved anywhere below.
+  - Hidden files follow the Hidden files setting. App bundles and Photos libraries count as one item, and other drives aren't entered.
+  - Copying or moving files from subfolders asks whether to **keep the subfolders** (`2024/Summer/a.jpg` → `target/2024/Summer/a.jpg`) or put them all into one folder.
+  - Each tab remembers the mode. Local folders only for now.
 - **Hidden files** toggle (⇧⌘.), Reload (⌘R), and Filter (⌘F) to narrow the current folder.
 - **Folder Tree** (⌥⌘F): a folders panel like XnView's. It follows the active pane, lists folders only when you expand them, refreshes by itself, and accepts dropped files.
 - **Live updates.** Panes refresh when files change on disk.
@@ -151,6 +156,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 | Go to address or folder | ⌘L |
 | Filter / Select by pattern / Invert | ⌘F / ⌘S / ⇧⌘I |
 | Thumbnails / List / size | ⌘1 / ⌘2 / ⌘+ ⌘− |
+| Files in subfolders (flat list) | ⌘B |
 | Folder tree / Preview / Disk usage | ⌥⌘F / ⇧⌘P / ⇧⌘U |
 | Compare / Sync folders / Sync browsing | ⇧⌘D / ⇧⌘S / ⇧⌘B |
 | Same folder in other pane | ⇧⌘= |
