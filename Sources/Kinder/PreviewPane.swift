@@ -8,7 +8,7 @@ import WebKit
 // MARK: - Loading
 
 enum PreviewKind: Equatable {
-    case image, markdown, html, text, quickLook, videoFrames, video
+    case image, markdown, html, drawio, text, quickLook, videoFrames, video
 }
 
 enum PreviewLoader {
@@ -19,6 +19,7 @@ enum PreviewLoader {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown", "mkd"].contains(ext) { return .markdown }
         if ["html", "htm", "xhtml"].contains(ext) { return .html }
+        if ext == "drawio" || url.lastPathComponent.lowercased().hasSuffix(".drawio.xml") { return .drawio }
         if VideoFrames.isForeign(url) { return .videoFrames }
         if UTType(filenameExtension: ext)?.conforms(to: .movie) == true { return .video }
         let type = UTType(filenameExtension: ext)
@@ -240,7 +241,7 @@ struct PreviewPane: View {
                         .font(.system(size: 11, weight: .medium))
                         .help(fullSize ? "Fit to the panel (double-click)" : "Actual size (double-click)")
                 }
-                if kind == .markdown || kind == .html {
+                if kind == .markdown || kind == .html || kind == .drawio {
                     Button(showSource ? "Rendered" : "Source") { showSource.toggle() }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11, weight: .medium))
@@ -280,6 +281,8 @@ struct PreviewPane: View {
                         ImagePreview(url: url, fullSize: $fullSize, neighbours: neighbours(of: item, in: pane))
                     case .markdown:
                         TextPreview(url: url, markdown: !showSource)
+                    case .drawio:
+                        if showSource { TextPreview(url: url, markdown: false) } else { DrawioPreview(url: url) }
                     case .html:
                         if showSource { TextPreview(url: url, markdown: false) } else { HTMLPreview(url: url) }
                     case .text:
@@ -587,6 +590,69 @@ private struct HTMLPreview: NSViewRepresentable {
             // The page itself and jumps within it load here; a clicked link opens elsewhere.
             if action.navigationType == .linkActivated, let target = action.request.url {
                 if target.isFileURL, target.path == webView.url?.path { decisionHandler(.allow); return }
+                NSWorkspace.shared.open(target)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+    }
+}
+
+// MARK: - draw.io
+
+/// A .drawio diagram drawn by draw.io's own viewer, loaded from viewer.diagrams.net when shown
+/// (needs internet; the diagram itself stays in the page and isn't uploaded). All pages, with
+/// page switching and zoom from the viewer's toolbar.
+private struct DrawioPreview: NSViewRepresentable {
+    let url: URL
+    static let viewer = "https://viewer.diagrams.net/js/viewer-static.min.js"
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let v = WKWebView(frame: .zero, configuration: config)
+        v.navigationDelegate = context.coordinator
+        load(v)
+        context.coordinator.loaded = url
+        return v
+    }
+
+    func updateNSView(_ v: WKWebView, context: Context) {
+        if context.coordinator.loaded != url { load(v); context.coordinator.loaded = url }
+    }
+
+    static func page(xml: String) -> String {
+        let config: [String: Any] = ["xml": xml, "toolbar": "pages zoom layers", "nav": true, "lightbox": false,
+                                     "resize": true, "fit": true, "highlight": "#0000ff", "page": 0]
+        let json = (try? JSONSerialization.data(withJSONObject: config)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let attr = json.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "'", with: "&#39;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        return """
+            <!doctype html><html><head><meta charset="utf-8">
+            <style>html,body{margin:0;background:#fff;font:13px -apple-system,sans-serif;color:#555}
+            .mxgraph{max-width:100%;border:0}#off{padding:24px;text-align:center;display:none}</style></head>
+            <body><script>window.onerror=function(m){document.title='error: '+m}</script><div class="mxgraph" style="max-width:100%" data-mxgraph='\(attr)'></div>
+            <div id="off">Couldn't load draw.io's viewer from viewer.diagrams.net (offline?).<br>Use Source to see the file.</div>
+            <script src="\(viewer)" onerror="document.getElementById('off').style.display='block'"></script>
+            </body></html>
+            """
+    }
+
+    private func load(_ v: WKWebView) {
+        let xml = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        v.loadHTMLString(Self.page(xml: xml), baseURL: URL(string: "https://viewer.diagrams.net/"))
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var loaded: URL?
+
+        /// Links in a diagram open in the browser rather than inside the preview.
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if action.navigationType == .linkActivated, let target = action.request.url {
                 NSWorkspace.shared.open(target)
                 decisionHandler(.cancel)
                 return
