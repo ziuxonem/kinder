@@ -1026,7 +1026,9 @@ struct PaneDrop: DropDelegate {
         NSPasteboard(name: .drag).canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
     }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) || Self.hasPromises }
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL]) || Self.hasPromises
+    }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         TableTuner.highlight(row: folderRow(info)?.index, side: pane.side)
@@ -1038,6 +1040,14 @@ struct PaneDrop: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         TableTuner.highlight(row: nil, side: pane.side)
         let target = folderRow(info)?.url ?? pane.url
+        // File URLs straight from the drag (MailMate offers a cache file next to its promise; the
+        // item provider route resolved to the empty promise instead).
+        let pb = NSPasteboard(name: .drag)
+        let direct = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !direct.isEmpty {
+            dropFiles(direct, into: target, fromOtherApp: Self.isFromOtherApp(direct, pb))
+            return true
+        }
         let providers = info.itemProviders(for: [.fileURL])
         if providers.isEmpty, Self.hasPromises { return receivePromises(into: target) }
         guard !providers.isEmpty else { return false }
@@ -1055,6 +1065,25 @@ struct PaneDrop: DropDelegate {
             MainActor.assumeIsolated { _ = store.drop(urls, into: target) }
         }
         return true
+    }
+
+    /// Another app's attachment or export (a file in its cache or temporary folder, or offered
+    /// with a promise): copied, so the app keeps its own copy, like Finder does.
+    static func isFromOtherApp(_ urls: [URL], _ pb: NSPasteboard) -> Bool {
+        if pb.types?.contains(NSPasteboard.PasteboardType("com.apple.NSFilePromiseItemMetaData")) == true { return true }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let places = [home + "/Library/Caches/", home + "/Library/Containers/", home + "/Library/Group Containers/",
+                      "/private/var/folders/", "/var/folders/", NSTemporaryDirectory()]
+        return urls.contains { u in places.contains { u.path.hasPrefix($0) } }
+    }
+
+    private func dropFiles(_ urls: [URL], into target: URL, fromOtherApp: Bool) {
+        let store = store
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if fromOtherApp { store.transfer(urls, to: target, move: false) } else { _ = store.drop(urls, into: target) }
+            }
+        }
     }
 
     /// Asks the other app to write its promised files into `target` (a folder on this Mac).

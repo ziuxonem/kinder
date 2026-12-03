@@ -212,6 +212,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let spec = ProcessInfo.processInfo.environment["KINDER_DROP_FILE"] {
+            // store.drop(file, into: folder) for "file|folder", then what happened.
+            let parts = spec.split(separator: "|").map(String.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current, parts.count == 2 else { exit(2) }
+                let ok = store.drop([URL(fileURLWithPath: parts[0])], into: URL(fileURLWithPath: parts[1]))
+                print("drop returned:", ok, "| busy:", store.busy ?? "-")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    let name = URL(fileURLWithPath: parts[0]).lastPathComponent
+                    print("in folder:", FileManager.default.fileExists(atPath: parts[1] + "/" + name), "| still at source:", FileManager.default.fileExists(atPath: parts[0]),
+                          "| notice:", store.notice ?? "-", "| undo:", store.undoLabel ?? "-")
+                    fflush(stdout); exit(0)
+                }
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DROP_ROWS"] {
             // The drop row lookup: for some rows, a point in the middle of the row (in the list's
             // SwiftUI frame) must map back to that row; and the table must not take drags itself.
