@@ -3,11 +3,12 @@ import ImageIO
 import Quartz
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 // MARK: - Loading
 
 enum PreviewKind: Equatable {
-    case image, markdown, text, quickLook, videoFrames, video
+    case image, markdown, html, text, quickLook, videoFrames, video
 }
 
 enum PreviewLoader {
@@ -17,6 +18,7 @@ enum PreviewLoader {
     static func kind(_ url: URL) -> PreviewKind {
         let ext = url.pathExtension.lowercased()
         if ["md", "markdown", "mdown", "mkd"].contains(ext) { return .markdown }
+        if ["html", "htm", "xhtml"].contains(ext) { return .html }
         if VideoFrames.isForeign(url) { return .videoFrames }
         if UTType(filenameExtension: ext)?.conforms(to: .movie) == true { return .video }
         let type = UTType(filenameExtension: ext)
@@ -238,7 +240,7 @@ struct PreviewPane: View {
                         .font(.system(size: 11, weight: .medium))
                         .help(fullSize ? "Fit to the panel (double-click)" : "Actual size (double-click)")
                 }
-                if kind == .markdown {
+                if kind == .markdown || kind == .html {
                     Button(showSource ? "Rendered" : "Source") { showSource.toggle() }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11, weight: .medium))
@@ -278,6 +280,8 @@ struct PreviewPane: View {
                         ImagePreview(url: url, fullSize: $fullSize, neighbours: neighbours(of: item, in: pane))
                     case .markdown:
                         TextPreview(url: url, markdown: !showSource)
+                    case .html:
+                        if showSource { TextPreview(url: url, markdown: false) } else { HTMLPreview(url: url) }
                     case .text:
                         TextPreview(url: url, markdown: false)
                     case .quickLook:
@@ -546,4 +550,48 @@ private struct QuickLookPreview: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ v: QLPreviewView, coordinator: ()) { v.close() }
+}
+
+// MARK: - HTML
+
+/// An HTML file drawn like a browser would, with its pictures and styles from the same folder.
+/// Scripts don't run (a preview shouldn't act), and clicked links open in the default browser.
+private struct HTMLPreview: NSViewRepresentable {
+    let url: URL
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let v = WKWebView(frame: .zero, configuration: config)
+        v.navigationDelegate = context.coordinator
+        load(v)
+        return v
+    }
+
+    func updateNSView(_ v: WKWebView, context: Context) {
+        if context.coordinator.loaded != url { load(v); context.coordinator.loaded = url }
+    }
+
+    private func load(_ v: WKWebView) {
+        v.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var loaded: URL?
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            // The page itself and jumps within it load here; a clicked link opens elsewhere.
+            if action.navigationType == .linkActivated, let target = action.request.url {
+                if target.isFileURL, target.path == webView.url?.path { decisionHandler(.allow); return }
+                NSWorkspace.shared.open(target)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+    }
 }

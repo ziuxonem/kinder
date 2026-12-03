@@ -117,6 +117,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 ### Preview
 - **Preview panel** (⇧⌘P) shows the selected file next to the panes, with no extra window:
   - **Markdown** is rendered (headings, lists, links, code), with a Source button to see the raw text;
+  - **HTML pages** are rendered like in a browser, with their styles and pictures from the same folder, and a Source button. Scripts don't run, and clicked links open in your browser;
   - **PDFs** can be scrolled through, page by page;
   - **videos and audio** (mp4, mov, mp3…) play right in the panel;
   - **MKV, AVI, WMV and other videos macOS can't play** show a large frame, four more from through the video, the length, size and codecs, and a button to open them in your video app. They also get thumbnails. This uses [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`);

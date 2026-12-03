@@ -417,6 +417,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     store.active = .left
                     store.left.selection = Set(store.visible(.left).filter { $0.name == mkv.lastPathComponent }.map(\.url))
                 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    // Web content isn't in cacheDisplay's picture: snapshot a web view on its own.
+                    func webViews(_ v: NSView) -> [WKWebView] { (v as? WKWebView).map { [$0] } ?? v.subviews.flatMap(webViews) }
+                    if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let root = NSApp.windows.first?.contentView,
+                       let web = webViews(root).first(where: { $0.window != nil && !$0.isHidden && $0.frame.width > 50 }) {
+                        web.takeSnapshot(with: nil) { img, _ in
+                            if let tiff = img?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + ".web.png"))
+                            }
+                        }
+                    }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
                     if let out = ProcessInfo.processInfo.environment["KINDER_SNAPSHOT"], let v = NSApp.mainWindow?.contentView ?? NSApp.windows.first?.contentView,
                        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
