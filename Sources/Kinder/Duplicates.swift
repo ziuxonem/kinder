@@ -603,8 +603,13 @@ private struct GroupDetail: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 10)], spacing: 10) {
                 ForEach(Array(group.files.enumerated()), id: \.element.id) { i, f in
                     DupCard(session: session, group: group, file: f, current: i == min(session.fileIndex, group.files.count - 1))
-                        .onTapGesture(count: 2) { session.showInOtherPane(f) }
-                        .onTapGesture { store.active = session.side; session.select(group: group, file: i) }
+                        // One click handler for the card: a separate double-click recognizer made
+                        // the buttons on the card (trash, Keep/Remove) ignore clicks.
+                        .onTapGesture {
+                            store.active = session.side
+                            session.select(group: group, file: i)
+                            if (NSApp.currentEvent?.clickCount ?? 1) >= 2 { session.showInOtherPane(f) }
+                        }
                         .contextMenu {
                             Button("Keep") { session.keep(f) }
                             Button("Keep Only This") { session.keepOnly(f, in: group) }
@@ -643,15 +648,17 @@ private struct DupCard: View {
                 .opacity(marked ? 0.55 : 1)
                 .overlay(alignment: .topTrailing) {
                     if hovering || current {
-                        Button { session.trashOne(file) } label: {
-                            Image(systemName: "trash")
-                                .font(.system(size: 11, weight: .semibold))
-                                .frame(width: 24, height: 22)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(5)
-                        .help("Move this file to the Trash now (⌘⌫)")
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 24, height: 22)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                            // Ahead of the card's own click handling, which otherwise takes the click.
+                            .highPriorityGesture(TapGesture().onEnded { session.trashOne(file) })
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityLabel("Move to Trash")
+                            .padding(5)
+                            .help("Move this file to the Trash now (⌘⌫)")
                     }
                 }
             Text(file.url.lastPathComponent)
@@ -663,14 +670,16 @@ private struct DupCard: View {
                 .font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head)
                 .help(file.url.deletingLastPathComponent().path)
             HStack(spacing: 6) {
-                Button { session.toggle(file, in: group) } label: {
-                    Label(marked ? "Remove" : "Keep", systemImage: marked ? "trash" : "checkmark")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Capsule().fill((marked ? Color.red : Color.green).opacity(0.16)))
-                        .foregroundStyle(marked ? Color.red : Color.green)
-                }
-                .buttonStyle(.plain)
+                Label(marked ? "Remove" : "Keep", systemImage: marked ? "trash" : "checkmark")
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize() // a narrow pane squeezed it into a tall sliver
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill((marked ? Color.red : Color.green).opacity(0.16)))
+                    .foregroundStyle(marked ? Color.red : Color.green)
+                    .contentShape(Capsule())
+                    .highPriorityGesture(TapGesture().onEnded { session.toggle(file, in: group) })
+                    .accessibilityAddTraits(.isButton)
                 .help(marked ? "Marked for removal: click to keep" : "Kept: click to mark for removal")
                 if let note = group.notes[file.url] {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
