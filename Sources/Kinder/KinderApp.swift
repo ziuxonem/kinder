@@ -13,6 +13,9 @@ struct KinderApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 620)
+        // Folders opened by other apps go to AppDelegate.application(_:open:) only: SwiftUI handling
+        // them too presented the window again, with its opening animation.
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(after: .appInfo) {
                 let _ = store.defaultBrowserVersion

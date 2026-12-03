@@ -12,6 +12,8 @@ struct WindowConfigurator: NSViewRepresentable {
             w.styleMask.insert(.fullSizeContentView)
             w.titlebarSeparatorStyle = .none
             w.toolbar = nil
+            // No zoom-in animation when the window comes forward (e.g. a folder opened from another app).
+            w.animationBehavior = .none
             QuickLook.shared.install(in: w)
         }
     }
