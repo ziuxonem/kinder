@@ -135,7 +135,7 @@ struct PaneView: View {
         .focusable()
         .focusEffectDisabled()
         .focused(focus, equals: pane.side)
-        .dropDestination(for: URL.self) { urls, _ in store.drop(urls, into: pane.url) }
+        .onDrop(of: [.fileURL, .item], delegate: PaneDrop(store: store, pane: pane, rows: []))
         .overlay {
             if let error = pane.error {
                 Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(20)
@@ -240,7 +240,7 @@ struct PaneView: View {
                     proxy.scrollTo(top.id, anchor: .top)
                 }
             }
-            .onDrop(of: [.fileURL], delegate: PaneDrop(store: store, pane: pane, rows: rows))
+            .onDrop(of: [.fileURL, .item], delegate: PaneDrop(store: store, pane: pane, rows: rows))
             .contextMenu(forSelectionType: FileItem.ID.self) { ids in
                 contextMenu(ids)
             } primaryAction: { ids in
@@ -1020,7 +1020,13 @@ struct PaneDrop: DropDelegate {
         return (i, rows[i].url)
     }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+    /// Files, or file promises: Mail attachments, photos from Photos, files from other apps that
+    /// write them only once you drop (the app saves them into the folder).
+    private static var hasPromises: Bool {
+        NSPasteboard(name: .drag).canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) || Self.hasPromises }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         TableTuner.highlight(row: folderRow(info)?.index, side: pane.side)
@@ -1033,6 +1039,7 @@ struct PaneDrop: DropDelegate {
         TableTuner.highlight(row: nil, side: pane.side)
         let target = folderRow(info)?.url ?? pane.url
         let providers = info.itemProviders(for: [.fileURL])
+        if providers.isEmpty, Self.hasPromises { return receivePromises(into: target) }
         guard !providers.isEmpty else { return false }
         let group = DispatchGroup()
         let lock = NSLock()
@@ -1048,5 +1055,56 @@ struct PaneDrop: DropDelegate {
             MainActor.assumeIsolated { _ = store.drop(urls, into: target) }
         }
         return true
+    }
+
+    /// Asks the other app to write its promised files into `target` (a folder on this Mac).
+    private func receivePromises(into target: URL) -> Bool {
+        guard target.isFileURL,
+              let receivers = NSPasteboard(name: .drag).readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver],
+              !receivers.isEmpty else {
+            NSSound.beep(); store.flash("Attachments and other promised files can only be saved into a folder on this Mac")
+            return false
+        }
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        // Apps report each file as it's written; the drop is done half a second after the last one.
+        let state = PromiseBatch(store: store, target: target)
+        for r in receivers {
+            r.receivePromisedFiles(atDestination: target, options: [:], operationQueue: queue) { url, error in
+                DispatchQueue.main.async { MainActor.assumeIsolated { state.add(url, error) } }
+            }
+        }
+        store.flash("Saving…")
+        return true
+    }
+}
+
+/// Files written for one drop of promised files; reports them (with Undo) once they stop coming.
+@MainActor final class PromiseBatch {
+    let store: Store
+    let target: URL
+    private var saved: [URL] = []
+    private var failure: Error?
+    private var finish: DispatchWorkItem?
+
+    init(store: Store, target: URL) { self.store = store; self.target = target }
+
+    func add(_ url: URL, _ error: Error?) {
+        if let error { failure = error } else { saved.append(url) }
+        finish?.cancel()
+        let work = DispatchWorkItem { [self] in done() }
+        finish = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func done() {
+        if !saved.isEmpty {
+            let files = saved
+            let label = files.count == 1 ? "Saved “\(files[0].lastPathComponent)”" : "Saved \(files.count) items"
+            store.pushUndo(label) { for u in files { try FileOps.trash(u) } }
+            store.flash(label + " to “\(target.lastPathComponent)”")
+        }
+        if let failure { NSSound.beep(); store.flash("Couldn't save: \(failure.localizedDescription)") }
+        store.reloadAll()
     }
 }
