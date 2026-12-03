@@ -117,6 +117,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 ### Preview
 - **Preview panel** (⇧⌘P) shows the selected file next to the panes, with no extra window:
   - **Markdown** is rendered (headings, lists, links, code), with a Source button to see the raw text;
+  - **archives** (zip, rar, 7z, tar, tar.gz, tar.bz2, tar.xz…) show their contents as a folder tree with sizes. Drag any file or folder out of the list into a pane, Finder or another app; double-click opens it; right-click extracts it next to the archive; **Extract All** unpacks everything into a new folder (undoable). Uses macOS's own `tar` (libarchive), nothing to install;
   - **draw.io diagrams** (`.drawio`) are drawn by draw.io's own viewer, loaded from viewer.diagrams.net when shown (so it needs internet; the diagram isn't uploaded), with page switching and zoom, and a Source button;
   - **HTML pages** are rendered like in a browser, with their styles and pictures from the same folder, and a Source button. Scripts don't run, and clicked links open in your browser;
   - **PDFs** can be scrolled through, page by page;

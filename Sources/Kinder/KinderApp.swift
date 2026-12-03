@@ -212,6 +212,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let paths = ProcessInfo.processInfo.environment["KINDER_ARCHIVE_TEST"] {
+            // Each archive ("a:b"): its tree, then one file and one folder extracted, then Extract All.
+            for p in paths.split(separator: ":").map(String.init) {
+                let u = URL(fileURLWithPath: p)
+                print("==", u.lastPathComponent)
+                switch Archive.list(u) {
+                case .failure(let e): print("   list error:", e.localizedDescription)
+                case .success(let l):
+                    func show(_ nodes: [Archive.Node], _ depth: Int) {
+                        for n in nodes { print("   " + String(repeating: "  ", count: depth) + n.name + (n.isDir ? "/" : ""), Format.bytes(n.size)); show(n.children ?? [], depth + 1) }
+                    }
+                    show(l.roots, 0)
+                    print("   files", l.files, "folders", l.folders, "total", Format.bytes(l.total))
+                    func find(_ nodes: [Archive.Node], _ name: String) -> Archive.Node? {
+                        for n in nodes { if n.name == name { return n }; if let f = find(n.children ?? [], name) { return f } }
+                        return nil
+                    }
+                    for name in ["readme.txt", "docs"] {
+                        guard let n = find(l.roots, name) else { print("   no", name); continue }
+                        do {
+                            let f = try Archive.extract(n, from: u)
+                            let inside = (FileManager.default.enumerator(atPath: f.path)?.allObjects as? [String])?.sorted() ?? []
+                            print("   extracted \(name):", FileManager.default.fileExists(atPath: f.path), n.isDir ? inside : [])
+                        } catch { print("   extract error:", error.localizedDescription) }
+                    }
+                    do {
+                        let folder = try Archive.extractAll(u)
+                        let all = (FileManager.default.enumerator(atPath: folder.path)?.allObjects as? [String])?.sorted() ?? []
+                        print("   extract all →", folder.lastPathComponent, all)
+                        try? FileManager.default.removeItem(at: folder)
+                    } catch { print("   extract all error:", error.localizedDescription) }
+                }
+            }
+            fflush(stdout); exit(0)
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_QL_TAB"] {
             // Space on a PDF, Tab into the preview, an arrow there, Tab back, Space to close:
             // where the keyboard is after each step.

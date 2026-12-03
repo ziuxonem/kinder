@@ -8,7 +8,7 @@ import WebKit
 // MARK: - Loading
 
 enum PreviewKind: Equatable {
-    case image, markdown, html, drawio, text, quickLook, videoFrames, video
+    case image, markdown, html, drawio, archive, text, quickLook, videoFrames, video
 }
 
 enum PreviewLoader {
@@ -21,6 +21,7 @@ enum PreviewLoader {
         if ["html", "htm", "xhtml"].contains(ext) { return .html }
         if ext == "drawio" || url.lastPathComponent.lowercased().hasSuffix(".drawio.xml") { return .drawio }
         if VideoFrames.isForeign(url) { return .videoFrames }
+        if Archive.isArchive(url) { return .archive }
         if UTType(filenameExtension: ext)?.conforms(to: .movie) == true { return .video }
         let type = UTType(filenameExtension: ext)
         if let type {
@@ -281,6 +282,8 @@ struct PreviewPane: View {
                         ImagePreview(url: url, fullSize: $fullSize, neighbours: neighbours(of: item, in: pane))
                     case .markdown:
                         TextPreview(url: url, markdown: !showSource)
+                    case .archive:
+                        ArchivePreview(store: store, url: url)
                     case .drawio:
                         if showSource { TextPreview(url: url, markdown: false) } else { DrawioPreview(url: url) }
                     case .html:
