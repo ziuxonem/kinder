@@ -14,7 +14,8 @@ enum EmptyFolders {
         var found: [URL] = []
 
         /// Whether `dir` is empty (in the sense above); adds its empty subfolders to `found` when it isn't.
-        func visit(_ dir: URL) -> Bool {
+        func visit(_ dir: URL) -> Bool { autoreleasepool { visitFolder(dir) } }
+        func visitFolder(_ dir: URL) -> Bool {
             if cancelled() { return false }
             guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: []) else { return false }
             var empty = true

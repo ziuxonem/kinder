@@ -110,26 +110,32 @@ enum DupScanner {
             var options: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
             if !showHidden { options.insert(.skipsHiddenFiles) }
             guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: options) else { continue }
-            while let url = e.nextObject() as? URL {
+            // Each step in its own autorelease pool, so the walk's temporary objects don't pile up.
+            while true {
                 if Task.isCancelled { throw CancellationError() }
-                guard let v = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-                if v.isDirectory == true {
-                    if v.isPackage == true { e.skipDescendants(); continue }
-                    if let rootVolume, let vol = v.volumeIdentifier as? NSObject, !vol.isEqual(rootVolume) { e.skipDescendants() }
-                    continue
+                let more: Bool = autoreleasepool {
+                    guard let url = e.nextObject() as? URL else { return false }
+                    guard let v = try? url.resourceValues(forKeys: Set(keys)) else { return true }
+                    if v.isDirectory == true {
+                        if v.isPackage == true { e.skipDescendants(); return true }
+                        if let rootVolume, let vol = v.volumeIdentifier as? NSObject, !vol.isEqual(rootVolume) { e.skipDescendants() }
+                        return true
+                    }
+                    guard v.isRegularFile == true, v.isSymbolicLink != true, let size = v.fileSize, size > 0 else { return true }
+                    guard seenPaths.insert(url.path).inserted else { return true }
+                    if let inode = v.fileResourceIdentifier as? NSObject {
+                        if inodeSet.contains(inode) { return true }
+                        inodeSet.insert(inode)
+                    }
+                    out.append(DupFile(url: url, size: Int64(size), modified: v.contentModificationDate ?? .distantPast,
+                                       created: v.creationDate ?? v.contentModificationDate ?? .distantPast, root: i))
+                    if Date().timeIntervalSince(lastReport) > 0.15 {
+                        lastReport = Date()
+                        progress(DupProgress(phase: .listing, done: out.count, total: 0))
+                    }
+                    return true
                 }
-                guard v.isRegularFile == true, v.isSymbolicLink != true, let size = v.fileSize, size > 0 else { continue }
-                guard seenPaths.insert(url.path).inserted else { continue }
-                if let inode = v.fileResourceIdentifier as? NSObject {
-                    if inodeSet.contains(inode) { continue }
-                    inodeSet.insert(inode)
-                }
-                out.append(DupFile(url: url, size: Int64(size), modified: v.contentModificationDate ?? .distantPast,
-                                   created: v.creationDate ?? v.contentModificationDate ?? .distantPast, root: i))
-                if Date().timeIntervalSince(lastReport) > 0.15 {
-                    lastReport = Date()
-                    progress(DupProgress(phase: .listing, done: out.count, total: 0))
-                }
+                if !more { break }
             }
         }
         return out

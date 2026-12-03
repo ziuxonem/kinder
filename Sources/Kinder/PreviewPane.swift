@@ -62,8 +62,8 @@ enum PreviewLoader {
     /// Recently shown previews (and prefetched neighbours), decoded at panel size.
     private static let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
-        c.countLimit = 12
-        c.totalCostLimit = 400 << 20 // full-size photos can be 200 MB each when decoded
+        c.countLimit = 6 // the shown photo and the ones before and after it
+        c.totalCostLimit = 160 << 20 // full-size photos can be 200 MB each when decoded
         return c
     }()
 

@@ -136,7 +136,7 @@ enum Thumbnails {
     private static let memory: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 800
-        c.totalCostLimit = 160 << 20 // decoded bytes: 800 big thumbnails would be gigabytes
+        c.totalCostLimit = 96 << 20 // decoded bytes: 800 big thumbnails would be gigabytes
         return c
     }()
 

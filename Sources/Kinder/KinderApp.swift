@@ -371,6 +371,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             fflush(stdout); exit(0)
         }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_DU_MEM"] {
+            // Memory while walking a tree: Disk Usage, Files in Subfolders and Remove Empty Folders,
+            // each with the peak footprint during the walk and the footprint after it.
+            func mb() -> Int {
+                var info = task_vm_info_data_t()
+                var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+                _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+                return Int(info.phys_footprint >> 20)
+            }
+            let root = URL(fileURLWithPath: dir)
+            DispatchQueue.global().async {
+                Thread.sleep(forTimeInterval: 2)
+                var peak = 0
+                let sampler = DispatchSource.makeTimerSource(queue: .global())
+                sampler.schedule(deadline: .now(), repeating: .milliseconds(20))
+                sampler.setEventHandler { peak = max(peak, mb()) }
+                sampler.resume()
+                func run(_ name: String, _ work: () -> String) {
+                    let before = mb(); peak = before
+                    let t0 = Date()
+                    let what = work()
+                    Thread.sleep(forTimeInterval: 0.1)
+                    print(String(format: "%@: %@ in %.1f s | before %d MB, peak %d MB, after %d MB", name, what, Date().timeIntervalSince(t0), before, peak, mb()))
+                }
+                run("disk usage") {
+                    let s = DiskUsageWalker(root: root, isCancelled: { false }).size(of: root)
+                    return Format.bytes(s.disk)
+                }
+                run("files in subfolders") { "\(FlatListing.scan(root, root: root, showHidden: true, cancelled: { false }).files.count) files" }
+                run("empty folders") { "\(EmptyFolders.find(in: root).count) found" }
+                sampler.cancel()
+                fflush(stdout); exit(0)
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_UI_MEM"] {
+            // Memory in real use: a photo folder as thumbnails with the Preview panel, stepping
+            // through 40 photos (as with ↓), footprint printed along the way.
+            func mb() -> Int {
+                var info = task_vm_info_data_t()
+                var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+                _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+                return Int(info.phys_footprint >> 20)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                guard let store = Store.current else { exit(2) }
+                if let t = ProcessInfo.processInfo.environment["MEM_THEME"].flatMap(Theme.init(rawValue:)) { store.theme = t }
+                if let w = NSApp.windows.first(where: { $0.isVisible }) { print("window:", Int(w.frame.width), "×", Int(w.frame.height), "theme:", store.theme.rawValue) }
+                try? await Task.sleep(for: .seconds(1))
+                print("start:", mb(), "MB")
+                store.showPreview = true
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                store.setViewMode(.thumbnails, .left)
+                try? await Task.sleep(for: .seconds(4))
+                print("thumbnails shown:", mb(), "MB")
+                store.active = .left
+                let rows = store.visible(.left)
+                for (i, r) in rows.prefix(40).enumerated() {
+                    store.left.selection = [r.url]
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if i % 10 == 9 { print("after \(i + 1) photos previewed:", mb(), "MB") }
+                }
+                try? await Task.sleep(for: .seconds(2))
+                print("idle:", mb(), "MB")
+                AppDelegate.releaseFreeMemory()
+                print("after releasing free memory:", mb(), "MB")
+                fflush(stdout)
+                if let hold = ProcessInfo.processInfo.environment["MEM_HOLD"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(hold)) }
+                exit(0)
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_MEM_TEST"] {
             // Memory: file icons, thumbnails at 1024 px and 40 full-size previews of the photos in
             // the folder, with the footprint after each step.
@@ -634,9 +706,19 @@ enum KeyTest {
 /// mode: writes 3 MB deep inside and reports whether "sub" updates by itself, without flicker.
 enum DUTest {
     @MainActor static func run() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        // KINDER_DU_TEST=<folder>: show that folder in Disk Usage mode first.
+        if let dir = ProcessInfo.processInfo.environment["KINDER_DU_TEST"], dir.hasPrefix("/") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let store = Store.current else { exit(2) }
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                if !store.left.duMode { store.toggleDiskUsage(.left) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
             guard let store = Store.current else { exit(2) }
             let p = store.left
+            print("app active:", NSApp.isActive)
             guard let sub = p.items.first(where: { $0.name == "sub" }) else { print("no sub"); exit(2) }
             let before = p.duSizes[sub.url]?.apparent
             print("sub before:", before.map(String.init) ?? "nil")
@@ -650,7 +732,7 @@ enum DUTest {
                     let now = p.duSizes[sub.url]?.apparent
                     if now == nil { lostSize = true }
                     if changedAfter == nil, let now, now != before { changedAfter = Date().timeIntervalSince(start) }
-                    if Date().timeIntervalSince(start) > 6 {
+                    if Date().timeIntervalSince(start) > 12 {
                         t.invalidate()
                         print("sub after:", now.map(String.init) ?? "nil",
                               "updated after:", changedAfter.map { String(format: "%.1fs", $0) } ?? "never",

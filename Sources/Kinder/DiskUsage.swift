@@ -84,16 +84,20 @@ final class DiskUsageWalker {
         if let rootVolume, let vol = v.volumeIdentifier as? NSObject, !vol.isEqual(rootVolume) { return DUSize() }
         let path = url.path
         if let cached = DUCache.shared.get(path) { return cached }
-        guard let children = try? FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: Self.keys, options: []) else { return DUSize() }
-        var total = DUSize()
-        for child in children {
-            if isCancelled() { return total } // partial: not cached
-            guard let cv = try? child.resourceValues(forKeys: Self.keySet) else { continue }
-            total += size(child, cv)
+        // One autorelease pool per folder: the listing's temporary objects are freed as the walk
+        // goes, instead of all at the end (a walk of ~/Library peaked at 350 MB without it).
+        return autoreleasepool {
+            guard let children = try? FileManager.default.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: Self.keys, options: []) else { return DUSize() }
+            var total = DUSize()
+            for child in children {
+                if isCancelled() { return total } // partial: not cached
+                guard let cv = try? child.resourceValues(forKeys: Self.keySet) else { continue }
+                total += size(child, cv)
+            }
+            if !isCancelled() { DUCache.shared.set(path, total) }
+            return total
         }
-        if !isCancelled() { DUCache.shared.set(path, total) }
-        return total
     }
 
     private func fileSize(_ v: URLResourceValues) -> DUSize {

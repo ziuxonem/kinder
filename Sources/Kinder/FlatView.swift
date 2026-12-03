@@ -33,25 +33,31 @@ enum FlatListing {
         var pending: [FileItem] = []
         var last = Date()
         let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        while let url = e.nextObject() as? URL {
-            if cancelled() { break }
-            guard var item = FileItem(url: url) else { continue }
-            if item.isDir {
-                if let rootVolume, let v = (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject,
-                   !v.isEqual(rootVolume) {
-                    e.skipDescendants(); continue
+        // Each step in its own autorelease pool: the enumerator's temporary objects would
+        // otherwise pile up until the whole walk ends (hundreds of MB for ~/Library).
+        walk: while !cancelled() {
+            let stop: Bool = autoreleasepool {
+                guard let url = e.nextObject() as? URL else { return true }
+                guard var item = FileItem(url: url) else { return false }
+                if item.isDir {
+                    if let rootVolume, let v = (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject,
+                       !v.isEqual(rootVolume) {
+                        e.skipDescendants(); return false
+                    }
+                    out.dirs.insert(url.path)
+                    return false
                 }
-                out.dirs.insert(url.path)
-                continue
+                let parent = url.deletingLastPathComponent().path
+                item.subfolder = parent.hasPrefix(rootPath) ? String(parent.dropFirst(rootPath.count)) : ""
+                pending.append(item)
+                out.files.append(item)
+                if out.files.count >= limit { out.truncated = true; return true }
+                if pending.count >= 2000 || Date().timeIntervalSince(last) > 0.4 {
+                    batch(pending); pending = []; last = Date()
+                }
+                return false
             }
-            let parent = url.deletingLastPathComponent().path
-            item.subfolder = parent.hasPrefix(rootPath) ? String(parent.dropFirst(rootPath.count)) : ""
-            pending.append(item)
-            out.files.append(item)
-            if out.files.count >= limit { out.truncated = true; break }
-            if pending.count >= 2000 || Date().timeIntervalSince(last) > 0.4 {
-                batch(pending); pending = []; last = Date()
-            }
+            if stop { break walk }
         }
         if !pending.isEmpty { batch(pending) }
         return out
@@ -71,11 +77,11 @@ enum FlatListing {
         let root = root.linkTarget
         var u = Update()
         let fm = FileManager.default
-        for d in Set(changed) {
+        for d in Set(changed) { autoreleasepool {
             let dirURL = URL(fileURLWithPath: d)
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: d, isDirectory: &isDir), isDir.boolValue else {
-                u.removeTrees.insert(d); continue
+                u.removeTrees.insert(d); return
             }
             u.removeParents.insert(d)
             let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
@@ -103,7 +109,7 @@ enum FlatListing {
             for k in knownDirs where URL(fileURLWithPath: k).deletingLastPathComponent().path == d && !subdirsNow.contains(k) {
                 u.removeTrees.insert(k)
             }
-        }
+        } }
         return u
     }
 }

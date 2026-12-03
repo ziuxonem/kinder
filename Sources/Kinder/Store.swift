@@ -54,6 +54,8 @@ final class Pane: Identifiable {
     @ObservationIgnored private var duTask: Task<Void, Never>?
     /// Rows whose size is outdated (something changed inside); re-measured while the old size stays shown.
     @ObservationIgnored private var duStale = Set<URL>()
+    @ObservationIgnored private var duRefreshTimer: DispatchWorkItem?
+    @ObservationIgnored private var lastDURefresh = Date.distantPast
     /// The running scan only refreshes known sizes (no "scanning %" in the footer).
     private(set) var duRefreshOnly = false
 
@@ -438,8 +440,8 @@ final class Pane: Identifiable {
                 if !Task.isCancelled {
                     let total = self.items.reduce(DUSize()) { $0 + (self.duSizes[$1.url] ?? DUSize()) }
                     DUCache.shared.set(dir.path, total)
-                    // Changes reported while scanning.
-                    if self.items.contains(where: { self.duStale.contains($0.url) }) { self.startDU() }
+                    // Changes reported while scanning: measured again after a pause.
+                    if self.items.contains(where: { self.duStale.contains($0.url) }) { self.scheduleDURefresh() }
                 }
             }
         }
@@ -458,7 +460,27 @@ final class Pane: Identifiable {
     func markDUStale(_ urls: Set<URL>) {
         guard duMode, !urls.isEmpty else { return }
         duStale.formUnion(urls)
-        if !duScanning { startDU() }
+        scheduleDURefresh()
+    }
+
+    /// Test hook: behave as the active app (a copy started from a terminal isn't).
+    private static let assumeActive = ProcessInfo.processInfo.environment["KINDER_ASSUME_ACTIVE"] != nil
+
+    /// Re-measures changed rows at most every 5 seconds, and only while Kinder is the active app:
+    /// a busy folder like ~/Library changes every second and kept a core busy re-measuring.
+    private func scheduleDURefresh() {
+        guard duRefreshTimer == nil else { return }
+        let wait = max(0.5, 5 - Date().timeIntervalSince(lastDURefresh))
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.duRefreshTimer = nil
+            guard self.duMode, !self.duStale.isEmpty else { return }
+            if self.duScanning || !(NSApp.isActive || Self.assumeActive) { self.scheduleDURefresh(); return } // try again later
+            self.lastDURefresh = Date()
+            self.startDU()
+        }
+        duRefreshTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     private func stopDU() {

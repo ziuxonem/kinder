@@ -190,8 +190,10 @@ struct SyncItem: Identifiable, Hashable {
         }
         guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
         var total: Int64 = 0
-        for case let u as URL in e {
-            total += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        while let size: Int64 = autoreleasepool(invoking: {
+            (e.nextObject() as? URL).map { Int64((try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        }) {
+            total += size
         }
         return total
     }
