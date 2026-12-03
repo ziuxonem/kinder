@@ -54,10 +54,11 @@ extension Store {
 
     static let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
 
-    /// Kinder opens folders for other apps (and is the NSFileViewer for "Show in Finder" requests).
+    /// Kinder answers "Show in Finder"-style requests (NSWorkspace's reveal in file viewer).
+    /// Opening folders stays with Finder: macOS 26 refuses any other app for folders (paramErr).
     var isDefaultFileBrowser: Bool {
-        guard let app = NSWorkspace.shared.urlForApplication(toOpen: .folder) else { return false }
-        return Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier
+        let id = Bundle.main.bundleIdentifier ?? "local.kinder.app"
+        return CFPreferencesCopyAppValue("NSFileViewer" as CFString, kCFPreferencesAnyApplication) as? String == id
     }
 
     func toggleDefaultFileBrowser() {
@@ -66,9 +67,12 @@ extension Store {
         if turnOn {
             alert.messageText = "Use Kinder as the default file browser?"
             alert.informativeText = """
-                Folders opened from other apps will open in Kinder, and apps that use the standard \
-                “Show in Finder” request will show files here. Finder itself (Desktop, Dock, Open and \
-                Save dialogs) keeps working as before.
+                Apps that use the standard “Show in Finder” request (reveal a file in its folder) will \
+                show it in Kinder.
+
+                Opening a folder from another app still uses Finder: recent macOS versions don't let \
+                another app be the default for folders. The Dock, Desktop and Open/Save dialogs stay \
+                with Finder too.
 
                 You can switch back to Finder from the same menu item.
                 """
@@ -88,15 +92,11 @@ extension Store {
         CFPreferencesSetAppValue("NSFileViewer" as CFString, turnOn ? id as CFString : nil, kCFPreferencesAnyApplication)
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
 
+        // Folders too, where macOS still allows it (older versions); macOS 26 refuses, which is fine.
         let app = turnOn ? Bundle.main.bundleURL : Self.finderURL
-        NSWorkspace.shared.setDefaultApplication(at: app, toOpen: .folder) { error in
+        NSWorkspace.shared.setDefaultApplication(at: app, toOpen: .folder) { _ in
             Task { @MainActor in
-                if let error {
-                    NSSound.beep()
-                    self.flash("Couldn't change the default file browser: \(error.localizedDescription)")
-                } else {
-                    self.flash(turnOn ? "Kinder is now the default file browser" : "Finder is the default file browser again")
-                }
+                self.flash(turnOn ? "“Show in Finder” requests now open in Kinder" : "Finder handles “Show in Finder” requests again")
                 self.defaultBrowserVersion += 1
             }
         }

@@ -65,7 +65,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Select by Pattern…** (⌘S): choose a wildcard pattern to Include or Exclude, or a ready-made set (All Files, All Folders, Pictures, Videos, Audio, Documents, Archives, Code, Larger than 100 MB or 1 GB, Top 10 by Size). Invert Selection is ⇧⌘I.
 - **Open With** for one file, or **Always Open With** for every file of that type. Show Package Contents for app bundles.
 - **Copy Path** (⌥⌘C), **Show in Finder** (⇧⌘R), and **Open in Terminal** (⌥⌘T), with a choice of Terminal app.
-- **Use as Default File Browser** makes Kinder open folders that other apps reveal.
+- **Use as Default File Browser** makes Kinder answer the standard "Show in Finder" request that apps send to reveal a file in its folder. Opening a folder from another app (and the Dock, Desktop and Open/Save dialogs) stays with Finder: recent macOS versions don't let another app be the default for folders.
 
 ### File operations
 - **Copy or Move to the other pane** (F5 or ⇧⌘C, F6 or ⇧⌘M) with progress. On APFS a copy on the same volume is an instant clone.
