@@ -212,6 +212,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_DROP_ROWS"] {
+            // The drop row lookup: for some rows, a point in the middle of the row (in the list's
+            // SwiftUI frame) must map back to that row; and the table must not take drags itself.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                store.setViewMode(.list, .left)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    guard let table = TableTuner.tables[.left]?.value, let scroll = table.enclosingScrollView else { print("no table"); exit(2) }
+                    let rows = store.visible(.left)
+                    for i in [0, 1, rows.count - 1] where rows.indices.contains(i) {
+                        let r = table.rect(ofRow: i)
+                        let inScroll = scroll.convert(NSPoint(x: r.midX, y: r.midY), from: table)
+                        let swiftUI = CGPoint(x: inScroll.x, y: scroll.isFlipped ? inScroll.y : scroll.bounds.height - inScroll.y)
+                        let back = TableTuner.row(at: swiftUI, side: .left)
+                        print("row \(i) (\(rows[i].name)) → found row", back.map(String.init) ?? "none", back == i ? "ok" : "WRONG")
+                    }
+                    print("below the last row → found:", TableTuner.row(at: CGPoint(x: 50, y: scroll.bounds.height - 2), side: .left).map(String.init) ?? "none")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        print("table takes drags itself:", !table.registeredDraggedTypes.isEmpty)
+                        fflush(stdout); exit(0)
+                    }
+                }
+            }
+        }
         if let paths = ProcessInfo.processInfo.environment["KINDER_ARCHIVE_TEST"] {
             // Each archive ("a:b"): its tree, then one file and one folder extracted, then Extract All.
             for p in paths.split(separator: ":").map(String.init) {

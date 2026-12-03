@@ -214,12 +214,9 @@ struct PaneView: View {
                 .defaultVisibility(.hidden)
             } rows: {
                 ForEach(rows) { item in
-                    // Dropping on a folder row moves/copies into it; on a file, into the file's folder.
+                    // Drops: see PaneDrop (on a folder row into it, elsewhere into the pane's folder).
                     TableRow(item)
                         .itemProvider { NSItemProvider(object: item.url as NSURL) }
-                        .dropDestination(for: URL.self) { urls in
-                            store.drop(urls, into: item.isDir ? item.url : item.url.parentFolder)
-                        }
                 }
             }
             .focused(focus, equals: pane.side)
@@ -243,7 +240,7 @@ struct PaneView: View {
                     proxy.scrollTo(top.id, anchor: .top)
                 }
             }
-            .dropDestination(for: URL.self) { urls, _ in store.drop(urls, into: pane.url) }
+            .onDrop(of: [.fileURL], delegate: PaneDrop(store: store, pane: pane, rows: rows))
             .contextMenu(forSelectionType: FileItem.ID.self) { ids in
                 contextMenu(ids)
             } primaryAction: { ids in
@@ -1007,5 +1004,49 @@ private struct FlatBar: View {
         .padding(.horizontal, 8)
         .frame(height: 22)
         .background(Color.accentColor.opacity(0.08))
+    }
+}
+
+/// Drops on the list: onto a folder row moves/copies into that folder (the row lights up), onto
+/// anything else into the pane's folder. The row comes from the AppKit table and is checked
+/// against the current rows, so a list that changes during the drag can't point past its end.
+struct PaneDrop: DropDelegate {
+    let store: Store
+    let pane: Pane
+    let rows: [FileItem]
+
+    private func folderRow(_ info: DropInfo) -> (index: Int, url: URL)? {
+        guard let i = TableTuner.row(at: info.location, side: pane.side), rows.indices.contains(i), rows[i].isDir else { return nil }
+        return (i, rows[i].url)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        TableTuner.highlight(row: folderRow(info)?.index, side: pane.side)
+        return DropProposal(operation: NSEvent.modifierFlags.contains(.option) ? .copy : .move)
+    }
+
+    func dropExited(info: DropInfo) { TableTuner.highlight(row: nil, side: pane.side) }
+
+    func performDrop(info: DropInfo) -> Bool {
+        TableTuner.highlight(row: nil, side: pane.side)
+        let target = folderRow(info)?.url ?? pane.url
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else { return false }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        nonisolated(unsafe) var urls: [URL] = []
+        for p in providers {
+            group.enter()
+            _ = p.loadObject(ofClass: URL.self) { u, _ in
+                if let u { lock.withLock { urls.append(u) } }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [store] in
+            MainActor.assumeIsolated { _ = store.drop(urls, into: target) }
+        }
+        return true
     }
 }

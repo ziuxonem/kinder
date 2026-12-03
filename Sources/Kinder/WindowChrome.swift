@@ -152,6 +152,23 @@ struct ThinProgressBar: View {
 struct TableTuner: NSViewRepresentable {
     /// Which pane each file table belongs to (for select-on-press).
     @MainActor static var sides: [ObjectIdentifier: Side] = [:]
+    /// Each pane's table (for working out the row under a drop).
+    @MainActor static var tables: [Side: Weak<NSTableView>] = [:]
+
+    final class Weak<T: AnyObject> { weak var value: T?; init(_ v: T) { value = v } }
+
+    /// The row at a point in the table's SwiftUI frame (top-left origin), or nil (header, empty space).
+    @MainActor static func row(at point: CGPoint, side: Side) -> Int? {
+        guard let table = tables[side]?.value, let scroll = table.enclosingScrollView else { return nil }
+        let inScroll = NSPoint(x: point.x, y: scroll.isFlipped ? point.y : scroll.bounds.height - point.y)
+        let r = table.row(at: table.convert(inScroll, from: scroll))
+        return r >= 0 ? r : nil
+    }
+
+    /// Shows the drop highlight on a row (nil: none).
+    @MainActor static func highlight(row: Int?, side: Side) {
+        tables[side]?.value?.setDropRow(row ?? -1, dropOperation: .on)
+    }
     var side: Side? = nil
 
     final class TunerView: NSView {
@@ -180,7 +197,13 @@ struct TableTuner: NSViewRepresentable {
             guard !mine.isEmpty || frame.origin != .zero, let table = find(root) else { return }
             table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
             tuned = table
-            if let side { TableTuner.sides[ObjectIdentifier(table)] = side }
+            if let side {
+                TableTuner.sides[ObjectIdentifier(table)] = side
+                TableTuner.tables[side] = Weak(table)
+            }
+            // Drops are handled by PaneDrop around the table: SwiftUI's own drop checking on table
+            // rows crashed (row index out of range) when the list changed during a drag.
+            table.unregisterDraggedTypes()
             // Keep the columns inside the pane: a pane whose width is fixed (the left one in split
             // view) never gets the resize that would shrink them, so its list scrolled sideways
             // and pushed the Name column out of view.
@@ -196,6 +219,7 @@ struct TableTuner: NSViewRepresentable {
 
         @objc private func fit() {
             guard let table = tuned, let scroll = table.enclosingScrollView else { return }
+            if !table.registeredDraggedTypes.isEmpty { table.unregisterDraggedTypes() } // SwiftUI may register again
             let clip = scroll.contentView
             let available = clip.bounds.width
             guard available > 0 else { return }
