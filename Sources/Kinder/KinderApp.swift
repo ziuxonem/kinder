@@ -211,6 +211,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let key = ProcessInfo.processInfo.environment["KINDER_ALERT_KEYS"] {
+            // A pop-up must get the keyboard: show an alert, press a key in it ("return", "escape",
+            // or "right-return": → then Return), and report which button it chose.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let alert = NSAlert()
+                alert.messageText = "“a.txt” already exists in the other pane"
+                alert.addButton(withTitle: "Replace")
+                alert.addButton(withTitle: "Skip")
+                alert.addButton(withTitle: "Keep Both")
+                let codes: [UInt16] = key == "escape" ? [53] : key == "tab-space" ? [48, 49] : [36]
+                // Timers in the common modes: they also fire while the pop-up runs (GCD blocks don't).
+                func later(_ secs: Double, _ body: @escaping @MainActor () -> Void) {
+                    let t = Timer(timeInterval: secs, repeats: false) { _ in MainActor.assumeIsolated { body() } }
+                    RunLoop.main.add(t, forMode: .common)
+                }
+                for (i, code) in codes.enumerated() {
+                    later(0.8 + Double(i) * 0.3) {
+                        guard let w = NSApp.modalWindow else { print("no pop-up window"); return }
+                        let chars = code == 36 ? "\r" : code == 53 ? "\u{1b}" : code == 48 ? "\t" : " "
+                        for type in [NSEvent.EventType.keyDown, .keyUp] {
+                            if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: w.windowNumber, context: nil, characters: chars,
+                                                        charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
+                                NSApp.postEvent(e, atStart: false)
+                            }
+                        }
+                    }
+                }
+                later(5) {
+                    if NSApp.modalWindow != nil { print("pop-up still open: the key went elsewhere"); fflush(stdout); exit(1) }
+                }
+                let r = alert.runModal()
+                let names: [NSApplication.ModalResponse: String] = [.alertFirstButtonReturn: "Replace", .alertSecondButtonReturn: "Skip", .alertThirdButtonReturn: "Keep Both"]
+                print("key \(key): pop-up chose", names[r] ?? "\(r.rawValue)")
+                fflush(stdout); exit(0)
+            }
+        }
         if ProcessInfo.processInfo.environment["KINDER_CLOSE_RIGHT"] != nil {
             // The right pane's ×: the left pane must keep its folder.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

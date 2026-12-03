@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Quartz
 import WebKit
 
 struct ContentView: View {
@@ -91,12 +92,16 @@ struct ContentView: View {
     /// (SwiftUI's focus proxy, not the NSTableView, is often the first responder, so checking
     /// for the table itself is unreliable.)
     private func installKeyMonitor() {
-        guard Self.keyMonitor == nil else { return }
+        guard Self.keyMonitor == nil, ProcessInfo.processInfo.environment["KINDER_NO_KEYMONITOR"] == nil else { return }
         Self.keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [store] event in
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function, .capsLock])
 
             guard let window = event.window, !window.isSheet, window.attachedSheet == nil,
                   !(window.firstResponder is NSText) else { return event }
+            // A pop-up (an alert such as "already exists", an Open panel…) keeps the keyboard:
+            // Return, Escape, arrows and Tab are its own. Quick Look's panel is not one of them.
+            if NSApp.modalWindow != nil { return event }
+            if window is NSPanel, !(window is QLPreviewPanel) { return event }
             // Typing in a web page (sign-in forms…): leave every key to the page.
             var responder = window.firstResponder as? NSView
             while let v = responder {
