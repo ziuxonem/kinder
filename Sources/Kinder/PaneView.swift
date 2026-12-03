@@ -487,10 +487,7 @@ private struct PaneHeader: View {
             if !store.split {
                 IconButton(systemName: "rectangle.split.2x1", help: "Split View (⌘\\)") { store.toggleSplit() }
             } else if pane.side == .right {
-                IconButton(systemName: "xmark", help: "Close This Pane (⌘\\)") {
-                    store.active = .right
-                    store.toggleSplit()
-                }
+                IconButton(systemName: "xmark", help: "Close This Pane") { store.closeRightPane() }
             }
         }
         .padding(.horizontal, 6)

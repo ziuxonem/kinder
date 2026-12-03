@@ -211,6 +211,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if ProcessInfo.processInfo.environment["KINDER_CLOSE_RIGHT"] != nil {
+            // The right pane's ×: the left pane must keep its folder.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                if !store.split { store.toggleSplit() }
+                store.left.go(URL(fileURLWithPath: "/Applications"))
+                store.right.go(URL(fileURLWithPath: "/System/Library"))
+                store.active = .right
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.closeRightPane()
+                    print("split:", store.split, "| shown:", store.left.url.path, "| active:", store.active == .left ? "left" : "right")
+                    fflush(stdout); exit(0)
+                }
+            }
+        }
         if let paths = ProcessInfo.processInfo.environment["KINDER_TRASH_ONE"] {
             // FileOps.trash on each path ("a:b"), then the undo move back for each.
             for p in paths.split(separator: ":").map(String.init) {

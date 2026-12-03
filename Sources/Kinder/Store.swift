@@ -2014,6 +2014,15 @@ final class Store {
         focusRequest += 1
     }
 
+    /// The × on the right pane: closes that pane; the left one stays as it is.
+    /// (⌘\ with the right pane active keeps the right pane's folder instead.)
+    func closeRightPane() {
+        guard split else { return }
+        active = .left
+        split = false
+        focusRequest += 1
+    }
+
     /// Two-pane actions open the split first (returns false so the caller stops there).
     func requireSplit(_ hint: String) -> Bool {
         if split { return true }
