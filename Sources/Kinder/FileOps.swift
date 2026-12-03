@@ -34,8 +34,31 @@ enum FileOps {
         // Test hook: act like a slow sync app (Dropbox) that makes the Trash wait.
         if let s = ProcessInfo.processInfo.environment["KINDER_SLOW_TRASH"], let secs = Double(s) { Thread.sleep(forTimeInterval: secs) }
         var result: NSURL?
-        try fm.trashItem(at: url, resultingItemURL: &result)
-        return (result as URL?) ?? url
+        do {
+            try fm.trashItem(at: url, resultingItemURL: &result)
+            return (result as URL?) ?? url
+        } catch let error as NSError where error.code == NSFileWriteNoPermissionError {
+            // Desktop and Documents synced by iCloud Drive: macOS refuses trashItem for Kinder
+            // (Full Disk Access doesn't help), but the file may be moved into iCloud Drive's own
+            // Trash folder, which is where Finder puts it too.
+            guard let iCloudTrash = iCloudTrash(for: url) else { throw error }
+            let dst = uniqueURL(for: url.lastPathComponent, in: iCloudTrash)
+            try fm.moveItem(at: url, to: dst)
+            return dst
+        }
+    }
+
+    /// iCloud Drive's Trash folder, for an item in iCloud Drive or in Desktop/Documents when
+    /// iCloud Drive syncs them (nil otherwise).
+    static func iCloudTrash(for url: URL) -> URL? {
+        let home = fm.homeDirectoryForCurrentUser.path
+        let mobile = home + "/Library/Mobile Documents"
+        let path = url.resolvingSymlinksInPath().path
+        let synced = [mobile, home + "/Documents", home + "/Desktop"].contains { path.hasPrefix($0 + "/") }
+        let trash = URL(fileURLWithPath: mobile + "/.Trash", isDirectory: true)
+        var isDir: ObjCBool = false
+        guard synced, fm.fileExists(atPath: trash.path, isDirectory: &isDir), isDir.boolValue else { return nil }
+        return trash
     }
 
     // MARK: Sync

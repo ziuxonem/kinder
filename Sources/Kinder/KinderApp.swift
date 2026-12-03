@@ -211,6 +211,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let paths = ProcessInfo.processInfo.environment["KINDER_TRASH_ONE"] {
+            // FileOps.trash on each path ("a:b"), then the undo move back for each.
+            for p in paths.split(separator: ":").map(String.init) {
+                do {
+                    let t = try FileOps.trash(URL(fileURLWithPath: p))
+                    print("trashed:", p, "→", t.path)
+                    try FileManager.default.moveItem(at: t, to: URL(fileURLWithPath: p))
+                    print("undone:", FileManager.default.fileExists(atPath: p) ? "back" : "missing")
+                } catch { print("error:", p, error.localizedDescription) }
+            }
+            fflush(stdout); exit(0)
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_TRASH_HANG"] {
             // Trash with a slow sync app (run with KINDER_SLOW_TRASH=3): the window must keep
             // responding, and the file must leave the list at once.
