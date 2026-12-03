@@ -74,6 +74,12 @@ enum PreviewLoader {
     static func image(_ url: URL, px: Int) -> NSImage? {
         let key = cacheKey(url, px)
         if let hit = cache.object(forKey: key) { return hit }
+        if SVG.isSVG(url) {
+            guard let cg = SVG.render(url, px: px) else { return nil }
+            let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            cache.setObject(img, forKey: key, cost: cg.width * cg.height * 4)
+            return img
+        }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         var opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -94,6 +100,9 @@ enum PreviewLoader {
 
     /// "6016 × 4016 · Canon EOS R6 · 50 mm · f/2.8 · 1/200 s · ISO 400 · 12 Mar 2025"
     static func imageInfo(_ url: URL) -> String {
+        if SVG.isSVG(url) {
+            return SVG.size(url).map { "SVG · \(Int($0.width.rounded())) × \(Int($0.height.rounded())) (vector, any size)" } ?? "SVG"
+        }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return "" }
         var parts: [String] = []

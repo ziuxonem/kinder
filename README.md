@@ -120,7 +120,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
   - **PDFs** can be scrolled through, page by page;
   - **videos and audio** (mp4, mov, mp3…) play right in the panel;
   - **MKV, AVI, WMV and other videos macOS can't play** show a large frame, four more from through the video, the length, size and codecs, and a button to open them in your video app. They also get thumbnails. This uses [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`);
-  - **images** (including HEIC and RAW) are shown fitted to the panel;
+  - **images** (including HEIC, RAW and SVG) are shown fitted to the panel. SVG drawings are rendered sharp at any size, on white like a browser shows them, and get thumbnails too;
   - **text, code, logs and config files** are shown as plain text, including files without an extension;
   - **Office documents, Keynote and Pages files, fonts and more** get a Quick Look preview.
 - **Multiple selection.** With several items selected, the preview follows the last one added, for example the newest photo after ⇧→.

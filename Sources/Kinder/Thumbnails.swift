@@ -199,6 +199,7 @@ enum Thumbnails {
 
     private static func generate(_ url: URL, px: Int) async -> CGImage? {
         let type = UTType(filenameExtension: url.pathExtension)
+        if SVG.isSVG(url) { return await Task.detached(priority: .userInitiated) { SVG.render(url, px: px) }.value }
         if type?.conforms(to: .image) == true, let cg = await Task.detached(priority: .userInitiated, operation: { imageIO(url, px: px) }).value {
             return cg
         }
@@ -240,5 +241,38 @@ enum Thumbnails {
         guard let dest = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
+    }
+}
+
+/// SVG files: ImageIO can't read them, but NSImage draws them (as vectors), so they're rendered
+/// at the size needed, on white like a web browser shows them (dark line art would vanish on a
+/// dark theme otherwise).
+enum SVG {
+    static func isSVG(_ url: URL) -> Bool { ["svg", "svgz"].contains(url.pathExtension.lowercased()) }
+
+    /// The drawing's own size in points (from width/height or the viewBox).
+    static func size(_ url: URL) -> CGSize? {
+        guard let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 else { return nil }
+        return img.size
+    }
+
+    /// Rendered so its longest side is `px` pixels (0: 4× its own size, at most 4096).
+    static func render(_ url: URL, px: Int) -> CGImage? {
+        guard let img = NSImage(contentsOf: url), img.size.width > 0, img.size.height > 0 else { return nil }
+        let longest = Double(max(img.size.width, img.size.height))
+        let target = px > 0 ? Double(px) : min(4096, longest * 4)
+        let s = target / longest
+        let w = max(1, Int((Double(img.size.width) * s).rounded())), h = max(1, Int((Double(img.size.height) * s).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .high
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        img.draw(in: NSRect(x: 0, y: 0, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
     }
 }
