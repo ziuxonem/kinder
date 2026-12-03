@@ -101,7 +101,8 @@ struct ContentView: View {
             // A pop-up (an alert such as "already exists", an Open panel…) keeps the keyboard:
             // Return, Escape, arrows and Tab are its own. Quick Look's panel is not one of them.
             if NSApp.modalWindow != nil { return event }
-            if window is NSPanel, !(window is QLPreviewPanel) { return event }
+            // Quick Look with the keyboard (after Tab): its own keys; see QuickLook.previewPanel(_:handle:).
+            if window is NSPanel { return event }
             // Typing in a web page (sign-in forms…): leave every key to the page.
             var responder = window.firstResponder as? NSView
             while let v = responder {
@@ -139,6 +140,8 @@ struct ContentView: View {
                 store.cycleTab(side, by: -1); return nil
             case ([.command], 13) where store.tabs(side).count > 1: // ⌘W with several tabs
                 store.closeTab(side); return nil
+            case ([], 48) where QuickLook.isVisible: // Tab with a preview open: into it, like Finder
+                QuickLook.shared.focusPanel(); return nil
             case ([], 48) where store.split, ([.shift], 48) where store.split: // tab
                 store.active = store.active.other
                 store.focusRequest += 1

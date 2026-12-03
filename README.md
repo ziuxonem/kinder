@@ -61,7 +61,7 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 - **Full Disk Access.** If a folder needs it, the pane explains why and links to Privacy Settings.
 
 ### Selecting and opening
-- **Finder-like keys.** A click selects, and ⇧-click and ⌘-click extend the selection. ⇧ with the arrow keys extends it in both list and thumbnail views. Return opens, Space opens Quick Look (also ⌘Y), F2 renames, and ⌫ or ⌦ moves items to the Trash.
+- **Finder-like keys.** A click selects, and ⇧-click and ⌘-click extend the selection. ⇧ with the arrow keys extends it in both list and thumbnail views. Return opens, Space opens Quick Look (also ⌘Y), F2 renames, and ⌫ or ⌦ moves items to the Trash. With Quick Look open, ↑/↓ step through the files; Tab moves the keyboard into the preview, where the arrows and Page Up/Down scroll a PDF or document, and Tab again goes back to the list.
 - **Select by Pattern…** (⌘S): choose a wildcard pattern to Include or Exclude, or a ready-made set (All Files, All Folders, Pictures, Videos, Audio, Documents, Archives, Code, Larger than 100 MB or 1 GB, Top 10 by Size). Invert Selection is ⇧⌘I.
 - **Open With** for one file, or **Always Open With** for every file of that type. Show Package Contents for app bundles.
 - **Copy Path** (⌥⌘C), **Show in Finder** (⇧⌘R), and **Open in Terminal** (⌥⌘T), with a choice of Terminal app.

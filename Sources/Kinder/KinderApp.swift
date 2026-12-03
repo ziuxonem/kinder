@@ -1,3 +1,4 @@
+import Quartz
 import SwiftUI
 import WebKit
 
@@ -211,6 +212,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["KINDER_THEME_TEST"] { ThemeTest.run(dir) }
         if let pdfs = ProcessInfo.processInfo.environment["KINDER_PDF_TEST"] { PDFTest.run(pdfs) }
         if let dir = ProcessInfo.processInfo.environment["KINDER_DUP_TEST"] { DupTest.run(dir) }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_QL_TAB"] {
+            // Space on a PDF, Tab into the preview, an arrow there, Tab back, Space to close:
+            // where the keyboard is after each step.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                NSApp.activate(ignoringOtherApps: true)
+                store.showPreview = false
+                if store.left.flat { store.toggleFlat(.left) }
+                store.left.go(URL(fileURLWithPath: dir).normalized)
+                func where_() -> String { NSApp.keyWindow is QLPreviewPanel ? "preview" : NSApp.keyWindow == nil ? "none" : "file list" }
+                func key(_ code: UInt16, _ chars: String) -> NSEvent {
+                    NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                     characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    store.active = .left
+                    store.left.selection = Set(store.visible(.left).filter { $0.name == "doc.pdf" }.map(\.url))
+                    store.toggleQuickLook(.left)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        print("space: preview open:", QuickLook.isVisible, "| keyboard in:", where_())
+                        QuickLook.shared.focusPanel()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                            print("tab: keyboard in:", where_())
+                            let panel = QLPreviewPanel.shared()!
+                            let down = QuickLook.shared.previewPanel(panel, handle: key(125, "\u{F701}"))
+                            print("↓ in preview: left to the preview:", !down, "| selection still doc.pdf:", store.left.selection.map(\.lastPathComponent))
+                            _ = QuickLook.shared.previewPanel(panel, handle: key(48, "\t"))
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                print("tab again: keyboard in:", where_(), "| preview open:", QuickLook.isVisible)
+                                QuickLook.shared.focusPanel()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                    _ = QuickLook.shared.previewPanel(panel, handle: key(49, " "))
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                                        print("space in preview: preview open:", QuickLook.isVisible, "| keyboard in:", where_())
+                                        fflush(stdout); exit(0)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let key = ProcessInfo.processInfo.environment["KINDER_ALERT_KEYS"] {
             // A pop-up must get the keyboard: show an alert, press a key in it ("return", "escape",
             // or "right-return": → then Return), and report which button it chose.

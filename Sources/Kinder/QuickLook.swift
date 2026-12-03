@@ -32,14 +32,43 @@ final class QuickLook: NSResponder, QLPreviewPanelDataSource, QLPreviewPanelDele
         } else {
             // The panel grabs focus when it opens; hand it back so ↑/↓ keep driving the file list.
             let main = NSApp.keyWindow
+            if let main, !(main is QLPreviewPanel) { mainWindow = main }
+            wantsPanelFocus = false
             panel.orderFront(nil)
             main?.makeKey()
+            // The panel takes the keyboard again a moment later, once it has opened.
+            for delay in [0.05, 0.25] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, !self.wantsPanelFocus, NSApp.keyWindow is QLPreviewPanel else { return }
+                    self.mainWindow?.makeKey()
+                }
+            }
         }
     }
 
     @MainActor func close() {
         if Self.isVisible { QLPreviewPanel.shared().orderOut(nil) }
+        mainWindow?.makeKey()
     }
+
+    /// The window the keyboard returns to (Tab, Space, Esc in the panel).
+    @MainActor private weak var mainWindow: NSWindow?
+
+    /// Tab from the file list: the keyboard goes into the preview, like Finder, so arrows and
+    /// Page Up/Down move around inside a PDF or document instead of changing the file.
+    @MainActor private var wantsPanelFocus = false
+
+    @MainActor func focusPanel() {
+        guard Self.isVisible, let panel = QLPreviewPanel.shared() else { return }
+        wantsPanelFocus = true
+        if let key = NSApp.keyWindow, !(key is QLPreviewPanel) { mainWindow = key }
+        // makeKeyAndOrderFront alone leaves the panel without the keyboard: resign the main window first.
+        mainWindow?.resignKey()
+        panel.makeKey()
+        if !panel.isKeyWindow { panel.makeKeyAndOrderFront(nil) }
+    }
+
+    @MainActor static var panelHasFocus: Bool { isVisible && NSApp.keyWindow is QLPreviewPanel }
 
     // MARK: Panel control
 
@@ -61,16 +90,18 @@ final class QuickLook: NSResponder, QLPreviewPanelDataSource, QLPreviewPanelDele
         urls.indices.contains(index) ? urls[index] as NSURL : nil
     }
 
-    /// If the panel has focus anyway: Space/Esc close it, ↑/↓ move the file list's selection.
+    /// While the panel has the keyboard (Tab, or a click into it): Space/Esc close it, Tab goes
+    /// back to the file list, and everything else (arrows, Page Up/Down…) moves around inside
+    /// the preview, as in Finder.
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
         guard event.type == .keyDown else { return false }
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch event.keyCode {
-        case 49, 53:
-            panel.orderOut(nil)
+        case 49 where mods.isEmpty, 53:
+            MainActor.assumeIsolated { close() }
             return true
-        case 125, 126:
-            let delta = event.keyCode == 125 ? 1 : -1
-            MainActor.assumeIsolated { onArrow?(delta) }
+        case 48 where mods.isEmpty || mods == [.shift]: // Tab, ⇧Tab
+            MainActor.assumeIsolated { wantsPanelFocus = false; mainWindow?.makeKey() }
             return true
         default:
             return false
