@@ -723,6 +723,7 @@ final class Store {
     /// Saved shell commands (the terminal button's menu).
     let commands = CommandLibrary()
     var notice: String?
+    @ObservationIgnored private var shownPermissionHelp = false
     var busy: String?
     /// 0...1 while a copy/move/sync runs (nil = no measurable progress), with "1.2 of 4.5 GB · 1 min left".
     var progress: Double?
@@ -1373,6 +1374,22 @@ final class Store {
         }
     }
 
+    /// macOS refused a change for privacy reasons (Documents or Desktop synced with iCloud Drive,
+    /// other protected folders): say where to allow it, once per launch.
+    private func explainNoPermission(_ error: Error) {
+        guard !shownPermissionHelp else { return }
+        shownPermissionHelp = true
+        let alert = NSAlert()
+        alert.messageText = "macOS doesn't let Kinder change files here"
+        alert.informativeText = error.localizedDescription + "\n\nThis happens in protected folders such as Documents and Desktop, especially when iCloud Drive syncs them. Allow Kinder in System Settings › Privacy & Security › Full Disk Access (or Files & Folders), then quit and reopen Kinder."
+        alert.addButton(withTitle: "Open Privacy Settings")
+        alert.addButton(withTitle: "Not Now")
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// Moves items to the Trash off the main thread. In cloud folders (Dropbox, iCloud Drive,
     /// OneDrive…) macOS waits for the sync app to accept each change, which froze the window.
     func trashInBackground(_ urls: [URL], stopAtError: Bool = true,
@@ -1392,6 +1409,7 @@ final class Store {
                 MainActor.assumeIsolated {
                     if self.notice?.hasPrefix("Moving to Trash…") == true { self.notice = nil }
                     done(moved, failure)
+                    if let failure, (failure as NSError).code == NSFileWriteNoPermissionError { self.explainNoPermission(failure) }
                 }
             }
         }
