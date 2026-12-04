@@ -386,6 +386,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let out = ProcessInfo.processInfo.environment["KINDER_CRUMB_TEST"] {
+            // The breadcrumb of a deep folder at several window widths: a picture of the top strip each.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+                if !store.split { store.toggleSplit() }
+                store.left.go(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("may/app/explorer/Sources/Kinder").normalized)
+                var widths = [1600.0, 1200.0, 1000.0, 860.0]
+                func next() {
+                    guard !widths.isEmpty else { exit(0) }
+                    let width = widths.removeFirst()
+                    var f = w.frame; f.size.width = width; w.setFrame(f, display: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        if let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: NSRect(x: 0, y: v.isFlipped ? 0 : v.bounds.height - 34, width: v.bounds.width, height: 34)) {
+                            v.cacheDisplay(in: NSRect(x: 0, y: v.isFlipped ? 0 : v.bounds.height - 34, width: v.bounds.width, height: 34), to: rep)
+                            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "-\(Int(width)).png"))
+                        }
+                        next()
+                    }
+                }
+                next()
+            }
+        }
         if ProcessInfo.processInfo.environment["KINDER_LAUNCH_FOCUS"] != nil {
             // What has the keyboard a second after launch (should be a pane's file list).
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

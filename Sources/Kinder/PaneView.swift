@@ -422,6 +422,12 @@ private struct PaneHeader: View {
     let store: Store
     let pane: Pane
     let isActive: Bool
+    /// The header's width: narrow panes fold the less-used buttons into one menu, so the path
+    /// keeps room to be read.
+    @State private var width: CGFloat = 1000
+    private var compact: Bool { width < 600 }
+    /// Very narrow: back and forward go too (⌘[ and ⌘] still work).
+    private var tiny: Bool { width < 400 }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -429,10 +435,12 @@ private struct PaneHeader: View {
                 WebHeaderButtons(controller: pane.web, fallbackBack: { store.goBack(pane.side) },
                                  canFallBack: !pane.back.isEmpty)
             } else {
-                IconButton(systemName: "chevron.left", help: "Back (⌘[)") { store.goBack(pane.side) }
-                    .disabled(pane.back.isEmpty)
-                IconButton(systemName: "chevron.right", help: "Forward (⌘])") { store.goForward(pane.side) }
-                    .disabled(pane.forward.isEmpty)
+                if !tiny {
+                    IconButton(systemName: "chevron.left", help: "Back (⌘[)") { store.goBack(pane.side) }
+                        .disabled(pane.back.isEmpty)
+                    IconButton(systemName: "chevron.right", help: "Forward (⌘])") { store.goForward(pane.side) }
+                        .disabled(pane.forward.isEmpty)
+                }
                 IconButton(systemName: "arrow.up", help: "Enclosing Folder (⌘↑)") { store.goUp(pane.side) }
             }
             if pane.isWeb || store.goToSide == pane.side {
@@ -445,16 +453,19 @@ private struct PaneHeader: View {
             } else {
                 Breadcrumb(store: store, pane: pane, isActive: isActive)
                     .padding(.leading, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
                     .onTapGesture(count: 2) { store.active = pane.side; store.showGoTo() }
             }
             if pane.loading && pane.isRemote {
                 ProgressView().controlSize(.mini)
             }
             if pane.duMode && !pane.isRemote {
-                DUBadge(store: store, pane: pane)
+                DUBadge(store: store, pane: pane, compact: compact)
             }
-            if !pane.isWeb {
+            if !pane.isWeb && compact {
+                moreMenu
+            } else if !pane.isWeb {
                 Menu {
                     Button("Text File (.txt)") { store.active = pane.side; store.newFile(pane.side, ext: "txt") }
                     Button("Markdown File (.md)") { store.active = pane.side; store.newFile(pane.side, ext: "md") }
@@ -480,7 +491,7 @@ private struct PaneHeader: View {
                     store.setViewMode(pane.viewMode == .list ? .thumbnails : .list, pane.side)
                 }
             }
-            IconButton(systemName: "plus", help: "New Tab (⌘T)") { store.newTab(pane.side) }
+            if !tiny { IconButton(systemName: "plus", help: "New Tab (⌘T)") { store.newTab(pane.side) } }
             // Split / close the second pane, at the outer right edge.
             if !store.split {
                 IconButton(systemName: "rectangle.split.2x1", help: "Split View (⌘\\)") { store.toggleSplit() }
@@ -492,10 +503,45 @@ private struct PaneHeader: View {
         // Same height as the (invisible) title bar, so the table never sits under it:
         // macOS 26 blurs scrolling content that slides beneath the title bar.
         .frame(height: 32)
-        .frame(minWidth: 0, maxWidth: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         .background(WindowDragArea())
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { store.active = pane.side; store.focusRequest += 1 })
+    }
+}
+
+extension PaneHeader {
+    /// Narrow panes: new file/folder, terminal, Files in Subfolders and the view switch in one menu.
+    var moreMenu: some View {
+        Menu {
+            Button("New Text File") { store.active = pane.side; store.newFile(pane.side, ext: "txt") }
+            Button("New Markdown File") { store.active = pane.side; store.newFile(pane.side, ext: "md") }
+            Button("New Folder (F7)") { store.active = pane.side; store.newFolder(pane.side) }
+            Divider()
+            Button("Open in Terminal (⌥⌘T)") { store.active = pane.side; store.openTerminal(pane.side, folder: pane.url) }
+            if !pane.isRemote && !store.commands.commands.isEmpty {
+                Menu("Run Command") {
+                    ForEach(store.commands.commands) { cmd in
+                        Button(cmd.name) { store.active = pane.side; store.runCommand(cmd, side: pane.side) }
+                    }
+                }
+            }
+            Divider()
+            Button(pane.flat ? "Back to This Folder Only (⌘B)" : "Show All Files in Subfolders (⌘B)") { store.toggleFlat(pane.side) }
+            Button(pane.viewMode == .list ? "Show as Thumbnails (⌘1)" : "Show as List (⌘2)") {
+                store.setViewMode(pane.viewMode == .list ? .thumbnails : .list, pane.side)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.system(size: 12))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .focusable(false)
+        .fixedSize()
+        .frame(width: 24, height: 22)
+        .help("New file or folder, Terminal, Files in Subfolders, view")
     }
 }
 
@@ -622,24 +668,88 @@ private struct Breadcrumb: View {
 
     private struct Crumb { let title: String; let icon: String?; let url: URL }
 
+    /// The whole path if it fits; otherwise the middle folders fold into "…" (nearest the root
+    /// first), like Finder's path bar; at the narrowest, "…" and the current folder, which
+    /// truncates last.
     var body: some View {
         let crumbs = crumbs
-        HStack(spacing: 1) {
-            ForEach(Array(crumbs.enumerated()), id: \.offset) { i, c in
-                if i > 0 {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                CrumbButton(title: c.title, icon: c.icon, isLast: i == crumbs.count - 1, isActive: isActive) {
-                    store.active = pane.side
-                    if c.url != pane.url { store.navigate(pane.side, to: c.url) }
-                }
-                .layoutPriority(i == crumbs.count - 1 ? 2 : i == 0 ? 1 : 0)
-                .help(Format.path(c.url))
+        let n = crumbs.count
+        ViewThatFits(in: .horizontal) {
+            row(crumbs, shown: Array(0..<n), fixed: true)
+            // Root, "…", then the last k folders.
+            ForEach(Array(stride(from: n - 2, through: 1, by: -1)), id: \.self) { k in
+                row(crumbs, shown: [0] + Array((n - k)..<n), fixed: true)
             }
+            row(crumbs, shown: [n - 1], fixed: false)
         }
         .lineLimit(1)
+    }
+
+    private enum Part: Hashable { case crumb(Int), more, arrow(Int) }
+
+    /// The parts of one row: shown crumbs with arrows between them, and "…" wherever folders are left out.
+    private func parts(_ count: Int, shown: [Int]) -> [Part] {
+        var out: [Part] = []
+        var prev: Int? = nil
+        for i in shown {
+            let gap = prev.map { i > $0 + 1 } ?? (i > 0)
+            if gap {
+                if prev != nil { out.append(.arrow(-i)) }
+                out.append(.more)
+                out.append(.arrow(i))
+            } else if prev != nil {
+                out.append(.arrow(i))
+            }
+            out.append(.crumb(i))
+            prev = i
+        }
+        return out
+    }
+
+    private func row(_ crumbs: [Crumb], shown: [Int], fixed: Bool) -> some View {
+        let hidden = (0..<crumbs.count).filter { !shown.contains($0) }
+        return HStack(spacing: 1) {
+            ForEach(parts(crumbs.count, shown: shown), id: \.self) { part in
+                switch part {
+                case .arrow: chevron
+                case .more: more(crumbs, hidden)
+                case .crumb(let i):
+                    let c = crumbs[i]
+                    CrumbButton(title: c.title, icon: c.icon, isLast: i == crumbs.count - 1, isActive: isActive) {
+                        store.active = pane.side
+                        if c.url != pane.url { store.navigate(pane.side, to: c.url) }
+                    }
+                    .fixedSize(horizontal: fixed, vertical: false)
+                    .layoutPriority(i == crumbs.count - 1 ? 1 : 0)
+                    .help(Format.path(c.url))
+                }
+            }
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 8, weight: .semibold))
+            .foregroundStyle(.secondary)
+    }
+
+    /// The folded folders, to jump to.
+    private func more(_ crumbs: [Crumb], _ hidden: [Int]) -> some View {
+        Menu {
+            ForEach(hidden.reversed(), id: \.self) { i in
+                Button(crumbs[i].title) {
+                    store.active = pane.side
+                    store.navigate(pane.side, to: crumbs[i].url)
+                }
+            }
+        } label: {
+            Text("…").font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .focusable(false)
+        .fixedSize()
+        .help(hidden.map { crumbs[$0].title }.joined(separator: " › "))
     }
 
     private var crumbs: [Crumb] {
@@ -887,6 +997,7 @@ private struct SizeCell: View {
 private struct DUBadge: View {
     let store: Store
     let pane: Pane
+    var compact = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -895,7 +1006,7 @@ private struct DUBadge: View {
             } else {
                 Image(systemName: "chart.bar.xaxis").font(.system(size: 9, weight: .semibold))
             }
-            Text("Disk Usage").font(.system(size: 10, weight: .semibold))
+            if !compact { Text("Disk Usage").font(.system(size: 10, weight: .semibold)) }
             Button { store.toggleDiskUsage(pane.side) } label: {
                 Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
             }
