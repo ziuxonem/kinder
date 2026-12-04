@@ -386,6 +386,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_REMOVE_TEST"] {
+            // Removes a test folder made by KINDER_MAKE_TREE (only folders named kinder-…).
+            let u = URL(fileURLWithPath: dir)
+            guard u.lastPathComponent.hasPrefix("kinder-") else { print("refused: not a test folder"); exit(2) }
+            do { try FileManager.default.removeItem(at: u); print("removed", dir) } catch { print("error:", error.localizedDescription) }
+            fflush(stdout); exit(0)
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_MAKE_TREE"] {
+            // A small test tree (for places the test's shell can't write to, like Dropbox).
+            let r = URL(fileURLWithPath: dir)
+            let fm = FileManager.default
+            for sub in ["big/inner", "mid", "small", "other1", "other2"] { try? fm.createDirectory(at: r.appendingPathComponent(sub), withIntermediateDirectories: true) }
+            func file(_ p: String, _ n: Int) { try? Data((0..<n).map { _ in UInt8.random(in: 0...255) }).write(to: r.appendingPathComponent(p)) }
+            file("big/a.bin", 3_000_000); file("big/delete-me.bin", 400_000); file("big/inner/b.bin", 1_000_000)
+            file("mid/c.bin", 1_500_000); file("small/d.bin", 10_000); file("file.bin", 500_000)
+            file("other1/e.bin", 2_000_000); file("other2/f.bin", 800_000)
+            print("made tree in", dir); fflush(stdout); exit(0)
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_EXPAND_SORT"] {
             // Expand the biggest folder in a size-sorted list (Disk Usage on, or KINDER_SORT_PLAIN for
             // the Size column) and print its row whenever it changes, for 3 seconds.
@@ -413,12 +431,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if early || stale { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { p.reload() } }
                     let rows = store.visible(.left)
                     print("before:", rows.map { "\($0.name) \(store.displaySize($0, in: .left).map(Format.bytes) ?? "–")" })
+                    // KINDER_EXPAND_AFTER_DELETE=<file name>: move that file to the Trash first, as the user did.
+                    if let doomed = ProcessInfo.processInfo.environment["KINDER_EXPAND_AFTER_DELETE"],
+                       let item = rows.first(where: { $0.name == doomed }) {
+                        store.active = .left
+                        p.selection = [item.url]
+                        store.trashSelection(.left)
+                        print("deleted", doomed)
+                    }
                     let want = ProcessInfo.processInfo.environment["KINDER_EXPAND_NAME"] ?? "big"
                     guard let big = rows.first(where: { $0.name == want }) ?? rows.first(where: \.isDir) else { print("no folder"); exit(2) }
                     let start = Date()
                     var last = -2
                     var lastSize: Int64 = -2
                     p.toggleExpanded(big)
+                    // KINDER_DELETE_CHILD=<name>: a second after expanding, delete that file inside it.
+                    if let child = ProcessInfo.processInfo.environment["KINDER_DELETE_CHILD"] {
+                        let timer = Timer(timeInterval: 1, repeats: false) { _ in
+                            MainActor.assumeIsolated {
+                                guard let item = store.visible(.left).first(where: { $0.name == child }) else { print("no", child); return }
+                                store.active = .left
+                                p.selection = [item.url]
+                                store.trashSelection(.left)
+                                print(String(format: "%.2fs", Date().timeIntervalSince(start)), "deleted", child)
+                            }
+                        }
+                        RunLoop.main.add(timer, forMode: .common)
+                    }
                     // KINDER_EXPAND_SNAPS=<prefix>: window pictures right after expanding.
                     if let prefix = ProcessInfo.processInfo.environment["KINDER_EXPAND_SNAPS"] {
                         for t in [0.0, 0.05, 0.15, 0.3, 0.6] {
@@ -444,7 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       store.displaySize(big, in: .left).map(Format.bytes) ?? "–")
                                 last = i
                             }
-                            if Date().timeIntervalSince(start) > 8 { t.invalidate(); fflush(stdout); exit(0) }
+                            if Date().timeIntervalSince(start) > 10 { t.invalidate(); fflush(stdout); exit(0) }
                         }
                     }
                     RunLoop.main.add(t, forMode: .common)
