@@ -118,6 +118,7 @@ final class FolderTree {
 }
 
 struct FolderTreeView: View {
+    @Environment(\.headerInset) private var headerInset
     let store: Store
 
     private struct Row: Identifiable {
@@ -144,7 +145,7 @@ struct FolderTreeView: View {
                 IconButton(systemName: "arrow.clockwise", help: "Reload the tree") { tree.reload() }
                 IconButton(systemName: "xmark", help: "Hide Folder Tree (⌥⌘F)") { store.showTree = false }
             }
-            .padding(.leading, 10)
+            .padding(.leading, 10 + headerInset)
             .padding(.trailing, 4)
             .frame(height: 32)
             .background(WindowDragArea())

@@ -30,7 +30,8 @@ On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich
 
 ### Window and layout
 - **No title bar.** The content reaches the top edge, the traffic lights sit in the sidebar, and the whole window follows light and dark mode.
-- **Sidebar** with the actions, Favorites, SFTP Servers, Network Sharing, and Locations (mounted volumes with their free space, plus the Trash). It also has a quick filter field.
+- **Sidebar** with the actions, Favorites, SFTP Servers, Network Sharing, and Locations (mounted volumes with their free space, plus the Trash). It also has a quick filter field. Hide it with ⌃⌘S or its button (the panes then reach the left edge, with a button next to the traffic lights to bring it back); click a section's title to fold it.
+- **Readable path in narrow panes.** Middle folders fold into "…" (click it to jump to one), and narrow panes gather the less-used header buttons into a ⋯ menu.
 - **Split View** (⌘\\) shows one or two panes. Tab switches the active pane, Swap Panes (⌘U) swaps them, and Split Evenly resets the divider. Each pane and the sidebar keep the width you drag them to.
 - **Tabs** in each pane: New Tab (⌘T), Open in New Tab, ⇧⌘[ and ⇧⌘] to switch, drag to reorder, and middle-click or × to close. Close Other Tabs is in the tab menu.
 - **Status bar** for each pane: item count, selection count and size, free space on the volume, and Disk Usage progress.

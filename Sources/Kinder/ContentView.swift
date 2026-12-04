@@ -17,21 +17,25 @@ struct ContentView: View {
         @Bindable var store = store
         GeometryReader { geo in
             // The split is a proportion, so both panes scale with the window; neither goes below 220pt.
-            let available = geo.size.width - sidebarWidth - 2 - (store.showTree ? treeWidth + 1 : 0)
+            let available = geo.size.width - (store.showSidebar ? sidebarWidth + 2 : 0) - (store.showTree ? treeWidth + 1 : 0)
                 - (store.showPreview ? previewWidth + 1 : 0)
             let leftWidth = RatioDivider.leftWidth(ratio: paneRatio, available: available)
             HStack(spacing: 0) {
-                Sidebar(store: store, searchFocused: $searchFocused, onSearchEscape: escapeSearch)
-                    .frame(width: sidebarWidth)
-                DragDivider(width: $sidebarWidth, range: 130...300)
+                if store.showSidebar {
+                    Sidebar(store: store, searchFocused: $searchFocused, onSearchEscape: escapeSearch)
+                        .frame(width: sidebarWidth)
+                    DragDivider(width: $sidebarWidth, range: 130...300)
+                }
                 if store.showTree {
                     FolderTreeView(store: store)
+                        .environment(\.headerInset, store.showSidebar ? 0 : SidebarToggle.inset)
                         .frame(width: treeWidth)
                     DragDivider(width: $treeWidth, range: 140...420)
                 }
                 if store.split {
                     PaneView(store: store, pane: store.left, focus: $focusedPane)
                         .id(ObjectIdentifier(store.left))
+                        .environment(\.headerInset, store.showSidebar || store.showTree ? 0 : SidebarToggle.inset)
                         .frame(width: leftWidth)
                     RatioDivider(ratio: $paneRatio, available: available)
                     PaneView(store: store, pane: store.right, focus: $focusedPane)
@@ -40,6 +44,7 @@ struct ContentView: View {
                 } else {
                     PaneView(store: store, pane: store.left, focus: $focusedPane)
                         .id(ObjectIdentifier(store.left))
+                        .environment(\.headerInset, store.showSidebar || store.showTree ? 0 : SidebarToggle.inset)
                         .frame(minWidth: 0, maxWidth: .infinity)
                 }
                 if store.showPreview {
@@ -51,6 +56,10 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
         }
         .ignoresSafeArea()
+        // Sidebar hidden: its button sits next to the traffic lights, over the first column's header.
+        .overlay(alignment: .topLeading) {
+            if !store.showSidebar { SidebarToggle(store: store).ignoresSafeArea() }
+        }
         .background(WindowConfigurator())
         .onAppear { store.theme.applyAppearance() }
         .overlay(alignment: .bottomTrailing) { UndoBanner(store: store).padding(12) }
@@ -62,7 +71,11 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { store.renameTarget != nil }, set: { if !$0 { store.renameTarget = nil } })) {
             if let url = store.renameTarget { RenameSheet(store: store, url: url) }
         }
-        .onChange(of: store.searchFocusRequest) { searchFocused = true }
+        .onChange(of: store.searchFocusRequest) {
+            // ⌘F: the filter field is in the sidebar, so show it first.
+            if !store.showSidebar { store.showSidebar = true }
+            DispatchQueue.main.async { searchFocused = true }
+        }
         .onChange(of: store.left.selection) { if store.active == .left { store.updateQuickLook(.left) } }
         .onChange(of: store.right.selection) { if store.active == .right { store.updateQuickLook(.right) } }
         .onChange(of: store.focusRequest) { focusedPane = store.active }
@@ -211,8 +224,8 @@ private struct Sidebar: View {
                            help: store.showHidden ? "Hide Hidden Files (⇧⌘.)" : "Show Hidden Files (⇧⌘.)") {
                     store.showHidden.toggle()
                 }
-                IconButton(systemName: store.split ? "rectangle" : "rectangle.split.2x1",
-                           help: store.split ? "Single Pane (⌘\\)" : "Split View (⌘\\)") { store.toggleSplit() }
+                // Split view is in Actions and each pane's header (and ⌘\\); this row has room for four.
+                IconButton(systemName: "sidebar.left", help: "Hide Sidebar (⌃⌘S)") { store.showSidebar = false }
             }
             .padding(.leading, 70) // traffic lights
             .padding(.trailing, 6)
@@ -225,7 +238,8 @@ private struct Sidebar: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
-                    SectionTitle("Actions")
+                    SectionTitle("Actions", store: store)
+                    if !store.isCollapsed("Actions") {
                     SidebarRow(icon: "rectangle.split.2x1", title: "Split View", detail: "⌘\\", on: store.split) {
                         store.toggleSplit()
                     }
@@ -262,9 +276,10 @@ private struct Sidebar: View {
                         SidebarRow(icon: "equal.square", title: "Same Folder", detail: "⇧⌘=") { store.mirrorActive() }
                             .help("Show the active pane's folder in the other pane too")
                     }
+                    }
 
                     HStack {
-                        SectionTitle("Favorites")
+                        SectionTitle("Favorites", store: store)
                         Spacer()
                         Button { store.addFavorite(store.activePane.url) } label: {
                             Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
@@ -276,6 +291,7 @@ private struct Sidebar: View {
                         .padding(.trailing, 6)
                         .help("Add the active pane's folder to Favorites (⌃⌘T)")
                     }
+                    if !store.isCollapsed("Favorites") {
                     ForEach(store.favorites, id: \.self) { url in
                         LocationRow(store: store, url: url, title: store.favoriteTitle(url))
                             .contextMenu {
@@ -289,8 +305,9 @@ private struct Sidebar: View {
                                 Button("Remove from Favorites") { store.removeFavorite(url) }
                             }
                     }
+                    }
                     HStack {
-                        SectionTitle("Servers")
+                        SectionTitle("Servers", store: store)
                         Spacer()
                         Button { store.addServer() } label: {
                             Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
@@ -302,6 +319,7 @@ private struct Sidebar: View {
                         .padding(.trailing, 6)
                         .help("Add SFTP Server…")
                     }
+                    if !store.isCollapsed("Servers") {
                     ForEach(store.servers) { host in
                         ServerRow(store: store, host: host)
                             .contextMenu {
@@ -314,14 +332,18 @@ private struct Sidebar: View {
                     if store.servers.isEmpty {
                         SidebarRow(icon: "plus.circle", title: "Add SFTP Server…") { store.addServer() }
                     }
-                    SectionTitle("Sharing")
+                    }
+                    SectionTitle("Sharing", store: store)
+                    if !store.isCollapsed("Sharing") {
                     SidebarRow(icon: "wifi", title: store.lan.running ? "Sharing on Network" : "Network Sharing…",
                                detail: store.lan.running ? ":\(store.lan.port)" : "", on: store.lan.running) {
                         store.lan.showSheet = true
                     }
                     .help(store.lan.address.map { "Open \($0) on another device in your network" }
                           ?? "Let phones and other computers in your network browse chosen folders in a web browser")
-                    SectionTitle("Locations")
+                    }
+                    SectionTitle("Locations", store: store)
+                    if !store.isCollapsed("Locations") {
                     ForEach(store.volumes, id: \.self) { url in
                         LocationRow(store: store, url: url, title: volumeName(url), space: store.volumeSpace[url])
                             .contextMenu {
@@ -335,6 +357,7 @@ private struct Sidebar: View {
                             Divider()
                             Button("Empty Trash… (⇧⌘⌫)") { store.emptyTrash() }
                         }
+                    }
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 6)
@@ -354,17 +377,52 @@ private struct Sidebar: View {
     private func volumeName(_ url: URL) -> String { store.volumeNames[url] ?? url.lastPathComponent }
 }
 
+/// A sidebar section's title; with a store, clicking it folds the section (the arrow shows on hover).
 private struct SectionTitle: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    let store: Store?
+    @State private var hovering = false
+    init(_ title: String, store: Store? = nil) { self.title = title; self.store = store }
 
     var body: some View {
-        Text(title)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, 6)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
+        let collapsed = store?.isCollapsed(title) ?? false
+        HStack(spacing: 3) {
+            Text(title)
+            if store != nil && (hovering || collapsed) {
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 7, weight: .bold))
+            }
+        }
+        .font(.system(size: 10, weight: .semibold))
+        .foregroundStyle(.tertiary)
+        .padding(.horizontal, 6)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { if let store { withAnimation(.easeOut(duration: 0.15)) { store.toggleSection(title) } } }
+        .help(store == nil ? "" : collapsed ? "Show \(title)" : "Hide \(title)")
+    }
+}
+
+/// Sidebar hidden: next to the traffic lights, the button that brings it back.
+struct SidebarToggle: View {
+    let store: Store
+    /// Room the first column's header leaves for the traffic lights and this button.
+    static let inset: CGFloat = 96
+
+    var body: some View {
+        IconButton(systemName: "sidebar.left", help: "Show Sidebar (⌃⌘S)") { store.showSidebar = true }
+            .padding(.leading, 72)
+            .frame(height: 32)
+    }
+}
+
+/// Extra room at the start of a column's header (the sidebar is hidden and this column is first).
+struct HeaderInsetKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    var headerInset: CGFloat {
+        get { self[HeaderInsetKey.self] }
+        set { self[HeaderInsetKey.self] = newValue }
     }
 }
 

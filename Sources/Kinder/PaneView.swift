@@ -425,9 +425,10 @@ private struct PaneHeader: View {
     /// The header's width: narrow panes fold the less-used buttons into one menu, so the path
     /// keeps room to be read.
     @State private var width: CGFloat = 1000
-    private var compact: Bool { width < 600 }
+    @Environment(\.headerInset) private var inset
+    private var compact: Bool { width - inset < 600 }
     /// Very narrow: back and forward go too (⌘[ and ⌘] still work).
-    private var tiny: Bool { width < 400 }
+    private var tiny: Bool { width - inset < 400 }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -500,6 +501,7 @@ private struct PaneHeader: View {
             }
         }
         .padding(.horizontal, 6)
+        .padding(.leading, inset)
         // Same height as the (invisible) title bar, so the table never sits under it:
         // macOS 26 blurs scrolling content that slides beneath the title bar.
         .frame(height: 32)

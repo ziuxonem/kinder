@@ -707,6 +707,18 @@ final class Store {
     var searchFocusRequest = 0
     /// Optional folder tree panel (off by default).
     let tree = FolderTree()
+    /// The sidebar (⌃⌘S), and its sections folded by clicking their titles.
+    var showSidebar = UserDefaults.standard.object(forKey: "showSidebar") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showSidebar, forKey: "showSidebar") }
+    }
+    var collapsedSections = Set(UserDefaults.standard.stringArray(forKey: "collapsedSections") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedSections), forKey: "collapsedSections") }
+    }
+    func isCollapsed(_ section: String) -> Bool { collapsedSections.contains(section) }
+    func toggleSection(_ section: String) {
+        if collapsedSections.contains(section) { collapsedSections.remove(section) } else { collapsedSections.insert(section) }
+    }
+
     var showTree = UserDefaults.standard.bool(forKey: "showTree") {
         didSet { UserDefaults.standard.set(showTree, forKey: "showTree") }
     }

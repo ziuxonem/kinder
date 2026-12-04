@@ -98,6 +98,8 @@ struct KinderApp: App {
                     .disabled(!store.split)
             }
             CommandMenu("Panes") {
+                Toggle("Sidebar", isOn: Binding(get: { store.showSidebar }, set: { store.showSidebar = $0 }))
+                    .keyboardShortcut("s", modifiers: [.control, .command])
                 Toggle("Split View", isOn: Binding(get: { store.split }, set: { _ in store.toggleSplit() }))
                     .keyboardShortcut("\\")
                 Divider()
@@ -384,6 +386,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     print("split:", store.split, "| shown:", store.left.url.path, "| active:", store.active == .left ? "left" : "right")
                     fflush(stdout); exit(0)
                 }
+            }
+        }
+        if let out = ProcessInfo.processInfo.environment["KINDER_SIDEBAR_TEST"] {
+            // Pictures of the window: sidebar with Favorites folded, then hidden (single, split, with tree).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { exit(2) }
+                let savedSidebar = store.showSidebar, savedFolded = store.collapsedSections
+                var f = w.frame; f.size = NSSize(width: 1300, height: 560); w.setFrame(f, display: true)
+                store.showPreview = false
+                let steps: [(String, @MainActor () -> Void)] = [
+                    ("folded", { store.showSidebar = true; store.collapsedSections = ["Favorites", "Sharing"]; store.showTree = false; if store.split { store.toggleSplit() } }),
+                    ("hidden-single", { store.collapsedSections = savedFolded; store.showSidebar = false }),
+                    ("hidden-split", { store.toggleSplit() }),
+                    ("hidden-tree", { store.showTree = true }),
+                ]
+                var i = 0
+                @MainActor func next() {
+                    guard i < steps.count else {
+                        store.showSidebar = savedSidebar; store.collapsedSections = savedFolded; store.showTree = false
+                        if store.split { store.toggleSplit() }
+                        fflush(stdout); exit(0)
+                    }
+                    let (name, act) = steps[i]; i += 1
+                    act()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        MainActor.assumeIsolated {
+                            if let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                                v.cacheDisplay(in: v.bounds, to: rep)
+                                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)-\(name).png"))
+                            }
+                            next()
+                        }
+                    }
+                }
+                next()
             }
         }
         if let out = ProcessInfo.processInfo.environment["KINDER_CRUMB_TEST"] {
