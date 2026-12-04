@@ -37,13 +37,16 @@ enum FileOps {
         do {
             try fm.trashItem(at: url, resultingItemURL: &result)
             return (result as URL?) ?? url
-        } catch let error as NSError where error.code == NSFileWriteNoPermissionError && isCloudStorage(url) && !Thread.isMainThread {
-            // Dropbox, OneDrive, Google Drive…: the sync app locks a file for a moment while it
-            // syncs it, and macOS reports that as no permission. Try again shortly (twice).
-            for wait in [1.0, 2.0] {
-                Thread.sleep(forTimeInterval: wait)
-                var again: NSURL?
-                if (try? fm.trashItem(at: url, resultingItemURL: &again)) != nil { return (again as URL?) ?? url }
+        } catch let error as NSError where error.code == NSFileWriteNoPermissionError && isCloudStorage(url) {
+            // Dropbox, OneDrive, Google Drive…: macOS can refuse the move to the Trash (files in a
+            // shared Dropbox folder, even with full rights; Finder's own way is refused too), while
+            // moving the item into the Trash folder directly works. A brief sync lock can also
+            // refuse it, so try once more after a moment.
+            let trash = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+            for attempt in 0..<2 {
+                let dest = uniqueURL(for: url.lastPathComponent, in: trash)
+                if (try? fm.moveItem(at: url, to: dest)) != nil { return dest }
+                if attempt == 0 && !Thread.isMainThread { Thread.sleep(forTimeInterval: 1.5) }
             }
             throw error
         } catch let error as NSError where error.code == NSFileWriteNoPermissionError {

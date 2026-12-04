@@ -413,15 +413,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if early || stale { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { p.reload() } }
                     let rows = store.visible(.left)
                     print("before:", rows.map { "\($0.name) \(store.displaySize($0, in: .left).map(Format.bytes) ?? "–")" })
-                    guard let big = rows.first(where: { $0.name == "big" }) ?? rows.first(where: \.isDir) else { print("no folder"); exit(2) }
+                    let want = ProcessInfo.processInfo.environment["KINDER_EXPAND_NAME"] ?? "big"
+                    guard let big = rows.first(where: { $0.name == want }) ?? rows.first(where: \.isDir) else { print("no folder"); exit(2) }
                     let start = Date()
                     var last = -2
+                    var lastSize: Int64 = -2
                     p.toggleExpanded(big)
+                    // KINDER_EXPAND_SNAPS=<prefix>: window pictures right after expanding.
+                    if let prefix = ProcessInfo.processInfo.environment["KINDER_EXPAND_SNAPS"] {
+                        for t in [0.0, 0.05, 0.15, 0.3, 0.6] {
+                            let timer = Timer(timeInterval: t, repeats: false) { _ in
+                                MainActor.assumeIsolated {
+                                    guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }), let v = w.contentView,
+                                          let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                                    v.cacheDisplay(in: v.bounds, to: rep)
+                                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: prefix + String(format: "-%.2f.png", t)))
+                                }
+                            }
+                            RunLoop.main.add(timer, forMode: .common)
+                        }
+                    }
                     let t = Timer(timeInterval: 0.02, repeats: true) { t in
                         MainActor.assumeIsolated {
                             let rows = store.visible(.left)
                             let i = rows.firstIndex { $0.url == big.url } ?? -1
-                            if i != last {
+                            let sizeNow = store.displaySize(big, in: .left) ?? -1
+                            if i != last || sizeNow != lastSize {
+                                lastSize = sizeNow
                                 print(String(format: "%.2fs", Date().timeIntervalSince(start)), "\(big.name) at row \(i) of \(rows.count), size",
                                       store.displaySize(big, in: .left).map(Format.bytes) ?? "–")
                                 last = i
@@ -431,6 +449,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                     RunLoop.main.add(t, forMode: .common)
                 }
+            }
+        }
+        if let path = ProcessInfo.processInfo.environment["KINDER_TRASH_WAYS"] {
+            // One file: the normal move to the Trash, then Finder's way, then a direct move into
+            // ~/.Trash; stops at the first that works.
+            let f = URL(fileURLWithPath: path)
+            DispatchQueue.global().async {
+                var r: NSURL?
+                do { try FileManager.default.trashItem(at: f, resultingItemURL: &r); print("1 trashItem: ok →", r?.path ?? "?"); fflush(stdout); exit(0) }
+                catch { print("1 trashItem: refused:", (error as NSError).code) }
+                let done = DispatchSemaphore(value: 0)
+                nonisolated(unsafe) var ok = false
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.recycle([f]) { m, e in
+                        ok = e == nil
+                        print("2 NSWorkspace.recycle:", e.map { "refused: \(($0 as NSError).code) \($0.localizedDescription)" } ?? "ok → \(m[f]?.path ?? "?")"); done.signal()
+                    }
+                }
+                done.wait()
+                if ok { fflush(stdout); exit(0) }
+                let dest = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/" + f.lastPathComponent)
+                do { try FileManager.default.moveItem(at: f, to: dest); print("3 move into ~/.Trash: ok →", dest.path) }
+                catch { print("3 move into ~/.Trash: refused:", (error as NSError).code, error.localizedDescription) }
+                fflush(stdout); exit(0)
+            }
+        }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_DBX_EXPERIMENT"] {
+            // A file that Dropbox has synced: create it, wait, then try each way of moving it to the Trash.
+            let wait = ProcessInfo.processInfo.environment["KINDER_DBX_WAIT"].flatMap(Double.init) ?? 60
+            let folder = URL(fileURLWithPath: dir)
+            let files = (1...3).map { folder.appendingPathComponent("synced-test-\($0).txt") }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for f in files { try? Data("test".utf8).write(to: f) }
+            print("created 3 files, waiting \(Int(wait)) s for Dropbox to sync them"); fflush(stdout)
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
+                var r: NSURL?
+                do { try FileManager.default.trashItem(at: files[0], resultingItemURL: &r); print("1 trashItem: ok →", r?.path ?? "?") }
+                catch { print("1 trashItem: refused:", (error as NSError).code) }
+                let done = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.recycle([files[1]]) { m, e in
+                        print("2 NSWorkspace.recycle:", e.map { "refused: \(($0 as NSError).code)" } ?? "ok → \(m[files[1]]?.path ?? "?")"); done.signal()
+                    }
+                }
+                done.wait()
+                let dest = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash/synced-test-3 \(Int(Date().timeIntervalSince1970)).txt")
+                do { try FileManager.default.moveItem(at: files[2], to: dest); print("3 move into ~/.Trash: ok →", dest.path) }
+                catch { print("3 move into ~/.Trash: refused:", (error as NSError).code, error.localizedDescription) }
+                fflush(stdout); exit(0)
             }
         }
         if let paths = ProcessInfo.processInfo.environment["KINDER_TRASH_ONE"] {
