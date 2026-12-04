@@ -211,7 +211,19 @@ final class Pane: Identifiable {
                 return a != b ? a > b : $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
-        list.sort(using: sortOrder)
+        // Ties (folders' sizes, equal dates or kinds) by name: Swift's sort isn't stable, so equal
+        // rows changed places on every re-sort (expanding a folder made it jump and come back).
+        let order = sortOrder
+        list.sort { a, b in
+            for c in order {
+                switch c.compare(a, b) {
+                case .orderedAscending: return true
+                case .orderedDescending: return false
+                case .orderedSame: continue
+                }
+            }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
         // Folders first, whatever the sort column.
         return list.filter(\.isDir) + list.filter { !$0.isDir }
     }
@@ -422,7 +434,10 @@ final class Pane: Identifiable {
             var lastFlush = Date()
             for item in todo {
                 if Task.isCancelled { return }
-                batch.append((item.url, walker.size(of: item.url)))
+                let size = walker.size(of: item.url)
+                // A cancelled walk returns what it had counted so far: never show that.
+                if Task.isCancelled { return }
+                batch.append((item.url, size))
                 // Folders report as they finish; files are batched.
                 if item.isDir || Date().timeIntervalSince(lastFlush) > 0.2 {
                     let done = batch

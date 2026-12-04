@@ -386,6 +386,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if let dir = ProcessInfo.processInfo.environment["KINDER_EXPAND_SORT"] {
+            // Expand the biggest folder in a size-sorted list (Disk Usage on, or KINDER_SORT_PLAIN for
+            // the Size column) and print its row whenever it changes, for 3 seconds.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard let store = Store.current else { exit(2) }
+                let p = store.left
+                if p.flat { store.toggleFlat(.left) }
+                p.go(URL(fileURLWithPath: dir).normalized)
+                store.setViewMode(.list, .left)
+                let plain = ProcessInfo.processInfo.environment["KINDER_SORT_PLAIN"] != nil
+                if p.duMode == plain { store.toggleDiskUsage(.left) }
+                if plain { p.sortOrder = [KeyPathComparator(\FileItem.sortSize, order: .reverse)] }
+                // KINDER_EXPAND_EARLY: expand while the sizes are still being measured, and reload
+                // the list as a folder watcher would.
+                let early = ProcessInfo.processInfo.environment["KINDER_EXPAND_EARLY"] != nil
+                // KINDER_EXPAND_STALE: once measured, change a file inside "big" so it's measured again,
+                // and expand it (with a reload, as a folder watcher does) while that runs.
+                let stale = ProcessInfo.processInfo.environment["KINDER_EXPAND_STALE"] != nil
+                if stale {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 7) {
+                        try? Data(count: 1000).write(to: URL(fileURLWithPath: dir).appendingPathComponent("big/d1/changed.bin"))
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (early ? 0.4 : stale ? 9.6 : 3)) {
+                    if early || stale { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { p.reload() } }
+                    let rows = store.visible(.left)
+                    print("before:", rows.map { "\($0.name) \(store.displaySize($0, in: .left).map(Format.bytes) ?? "–")" })
+                    guard let big = rows.first(where: { $0.name == "big" }) ?? rows.first(where: \.isDir) else { print("no folder"); exit(2) }
+                    let start = Date()
+                    var last = -2
+                    p.toggleExpanded(big)
+                    let t = Timer(timeInterval: 0.02, repeats: true) { t in
+                        MainActor.assumeIsolated {
+                            let rows = store.visible(.left)
+                            let i = rows.firstIndex { $0.url == big.url } ?? -1
+                            if i != last {
+                                print(String(format: "%.2fs", Date().timeIntervalSince(start)), "\(big.name) at row \(i) of \(rows.count), size",
+                                      store.displaySize(big, in: .left).map(Format.bytes) ?? "–")
+                                last = i
+                            }
+                            if Date().timeIntervalSince(start) > 8 { t.invalidate(); fflush(stdout); exit(0) }
+                        }
+                    }
+                    RunLoop.main.add(t, forMode: .common)
+                }
+            }
+        }
         if let paths = ProcessInfo.processInfo.environment["KINDER_TRASH_ONE"] {
             // FileOps.trash on each path ("a:b"), then the undo move back for each.
             for p in paths.split(separator: ":").map(String.init) {

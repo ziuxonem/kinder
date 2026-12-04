@@ -61,6 +61,8 @@ final class DiskUsageWalker {
         .fileAllocatedSizeKey, .linkCountKey, .fileResourceIdentifierKey, .volumeIdentifierKey,
     ]
     private static let keySet = Set(keys)
+    /// Test hook (KINDER_SLOW_DU=seconds per folder): measuring takes a while, like on a slow disk.
+    private static let slow = ProcessInfo.processInfo.environment["KINDER_SLOW_DU"].flatMap(Double.init) ?? 0
 
     private let rootVolume: NSObject?
     private let isCancelled: () -> Bool
@@ -86,6 +88,7 @@ final class DiskUsageWalker {
         if let cached = DUCache.shared.get(path) { return cached }
         // One autorelease pool per folder: the listing's temporary objects are freed as the walk
         // goes, instead of all at the end (a walk of ~/Library peaked at 350 MB without it).
+        if Self.slow > 0 { Thread.sleep(forTimeInterval: Self.slow) } // test hook: a slow disk
         return autoreleasepool {
             guard let children = try? FileManager.default.contentsOfDirectory(
                 at: url, includingPropertiesForKeys: Self.keys, options: []) else { return DUSize() }
