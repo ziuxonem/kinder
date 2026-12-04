@@ -390,11 +390,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // FileOps.trash on each path ("a:b"), then the undo move back for each.
             for p in paths.split(separator: ":").map(String.init) {
                 do {
+                    // KINDER_TRASH_CREATE=1: make the file first (places the test's shell can't write to).
+                    if ProcessInfo.processInfo.environment["KINDER_TRASH_CREATE"] != nil {
+                        let u = URL(fileURLWithPath: p)
+                        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if p.hasSuffix("/") {
+                            try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+                            try Data("inner".utf8).write(to: u.appendingPathComponent("inner.txt"))
+                        } else {
+                            try Data("test".utf8).write(to: u)
+                        }
+                        print("created:", p)
+                    }
                     let t = try FileOps.trash(URL(fileURLWithPath: p))
                     print("trashed:", p, "→", t.path)
                     try FileManager.default.moveItem(at: t, to: URL(fileURLWithPath: p))
                     print("undone:", FileManager.default.fileExists(atPath: p) ? "back" : "missing")
-                } catch { print("error:", p, error.localizedDescription) }
+                } catch { print("error:", p, (error as NSError).domain, (error as NSError).code, error.localizedDescription) }
+                if ProcessInfo.processInfo.environment["KINDER_TRASH_CREATE"] != nil {
+                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: p).deletingLastPathComponent())
+                }
             }
             fflush(stdout); exit(0)
         }

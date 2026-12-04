@@ -1402,7 +1402,11 @@ final class Store {
             var moved: [(URL, URL)] = []
             var failure: Error?
             for u in urls {
-                do { moved.append((u, try FileOps.trash(u))) } catch { failure = error; if stopAtError { break } }
+                do { moved.append((u, try FileOps.trash(u))) } catch {
+                    failure = error
+                    FileOps.logFailure("Move to Trash", u, error)
+                    if stopAtError { break }
+                }
             }
             DispatchQueue.main.async {
                 slow.cancel()

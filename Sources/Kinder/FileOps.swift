@@ -37,6 +37,15 @@ enum FileOps {
         do {
             try fm.trashItem(at: url, resultingItemURL: &result)
             return (result as URL?) ?? url
+        } catch let error as NSError where error.code == NSFileWriteNoPermissionError && isCloudStorage(url) && !Thread.isMainThread {
+            // Dropbox, OneDrive, Google Drive…: the sync app locks a file for a moment while it
+            // syncs it, and macOS reports that as no permission. Try again shortly (twice).
+            for wait in [1.0, 2.0] {
+                Thread.sleep(forTimeInterval: wait)
+                var again: NSURL?
+                if (try? fm.trashItem(at: url, resultingItemURL: &again)) != nil { return (again as URL?) ?? url }
+            }
+            throw error
         } catch let error as NSError where error.code == NSFileWriteNoPermissionError {
             // Desktop and Documents synced by iCloud Drive: macOS refuses trashItem for Kinder
             // (Full Disk Access doesn't help), but the file may be moved into iCloud Drive's own
@@ -46,6 +55,35 @@ enum FileOps {
             try fm.moveItem(at: url, to: dst)
             return dst
         }
+    }
+
+    /// Failed file operations, with macOS's full error and the item's flags and permissions, in
+    /// ~/Library/Logs/Kinder/errors.log (kept short), to see why something was refused.
+    static func logFailure(_ what: String, _ url: URL, _ error: Error) {
+        let e = error as NSError
+        var parts = ["\(Date())", what, url.path, "\(e.domain) \(e.code)", e.localizedDescription]
+        if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError { parts.append("underlying: \(u.domain) \(u.code) \(u.localizedDescription)") }
+        var st = stat()
+        if lstat(url.path, &st) == 0 {
+            parts.append(String(format: "mode %o owner %d flags 0x%x", st.st_mode, st.st_uid, st.st_flags))
+        }
+        var pst = stat()
+        if lstat(url.deletingLastPathComponent().path, &pst) == 0 {
+            parts.append(String(format: "folder mode %o owner %d flags 0x%x writable %@", pst.st_mode, pst.st_uid, pst.st_flags,
+                                fm.isWritableFile(atPath: url.deletingLastPathComponent().path) ? "yes" : "no"))
+        }
+        let log = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Kinder/errors.log")
+        try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        text += parts.joined(separator: " | ") + "\n"
+        if text.count > 200_000 { text = String(text.suffix(100_000)) }
+        try? text.write(to: log, atomically: true, encoding: .utf8)
+    }
+
+    /// In a cloud storage folder (~/Library/CloudStorage/…, also reached through a link like ~/Dropbox).
+    static func isCloudStorage(_ url: URL) -> Bool {
+        let home = fm.homeDirectoryForCurrentUser.path
+        return url.resolvingSymlinksInPath().path.hasPrefix(home + "/Library/CloudStorage/")
     }
 
     /// iCloud Drive's Trash folder, for an item in iCloud Drive or in Desktop/Documents when
