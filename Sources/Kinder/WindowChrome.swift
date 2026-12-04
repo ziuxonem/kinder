@@ -62,6 +62,7 @@ struct IconButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false) // the file list keeps the keyboard (with Full Keyboard Access on too)
         .foregroundStyle(.secondary)
         .onHover { hovering = $0 }
         .help(help)

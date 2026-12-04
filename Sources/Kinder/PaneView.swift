@@ -462,6 +462,7 @@ private struct PaneHeader: View {
                     Image(systemName: "doc.badge.plus").font(.system(size: 12))
                 }
                 .menuStyle(.borderlessButton)
+        .focusable(false)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .frame(width: 24, height: 22)
@@ -819,6 +820,7 @@ private struct RegexSelectBar: View {
                 Image(systemName: "line.3.horizontal.decrease.circle")
             }
             .menuStyle(.borderlessButton)
+        .focusable(false)
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Quick selections")

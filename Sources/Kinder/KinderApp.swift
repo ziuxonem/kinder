@@ -386,6 +386,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        if ProcessInfo.processInfo.environment["KINDER_LAUNCH_FOCUS"] != nil {
+            // What has the keyboard a second after launch (should be a pane's file list).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let w = NSApp.windows.first { $0.isVisible && $0.contentView != nil }
+                var r = w?.firstResponder as? NSView
+                var chain: [String] = []
+                while let v = r, chain.count < 6 { chain.append(String(describing: type(of: v))); r = v.superview }
+                print("keyboard at:", chain.joined(separator: " ← "))
+                print("inside a file table:", chain.contains { $0.contains("TableView") || $0.contains("OutlineView") })
+                fflush(stdout); exit(0)
+            }
+        }
         if let dir = ProcessInfo.processInfo.environment["KINDER_REMOVE_TEST"] {
             // Removes a test folder made by KINDER_MAKE_TREE (only folders named kinder-…).
             let u = URL(fileURLWithPath: dir)

@@ -74,6 +74,11 @@ struct ContentView: View {
             TitlebarHeaderFix.install()
             SelectOnPress.install()
             focusedPane = .left
+            // The list isn't ready yet at this point, and with keyboard navigation on macOS then gives
+            // the keyboard to the first button (the theme menu): hand it to the file list once it is.
+            for delay in [0.3, 0.8] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { store.focusRequest += 1 }
+            }
         }
 
     }
@@ -265,6 +270,7 @@ private struct Sidebar: View {
                             Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
                         }
                         .buttonStyle(.plain)
+                        .focusable(false)
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.trailing, 6)
@@ -290,6 +296,7 @@ private struct Sidebar: View {
                             Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
                         }
                         .buttonStyle(.plain)
+                        .focusable(false)
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.trailing, 6)

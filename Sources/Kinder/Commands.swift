@@ -196,6 +196,7 @@ struct TerminalMenu: View {
             Image(systemName: store.commands.running > 0 ? "terminal.fill" : "terminal").font(.system(size: 12, weight: .medium))
         }
         .menuStyle(.borderlessButton)
+        .focusable(false)
         .menuIndicator(.hidden)
         .fixedSize()
         .frame(width: 24, height: 22)

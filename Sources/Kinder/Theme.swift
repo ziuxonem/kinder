@@ -249,6 +249,7 @@ struct ThemeMenuButton: View {
                 .font(.system(size: 12, weight: .medium))
         }
         .menuStyle(.borderlessButton)
+        .focusable(false)
         .menuIndicator(.hidden)
         .fixedSize()
         .frame(width: 24, height: 22)
