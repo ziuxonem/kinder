@@ -22,10 +22,6 @@ A compact, keyboard-driven two-pane file manager for macOS. It is pure Swift/Swi
 
 **Either pane can be a browser tab.** Open your NAS, document archive, photo library or any web app next to a folder. Drag files from the other pane onto the page to upload them.
 
-![Kinder in dark mode: Disk Usage on the left, a photo library in a web pane on the right](pics/web-pane.webp)
-
-On the left, Disk Usage scans `~/Library`. On the right, a photo library (Immich) is open in a web pane.
-
 ## Features
 
 ### Window and layout
